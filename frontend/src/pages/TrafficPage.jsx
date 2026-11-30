@@ -1,0 +1,161 @@
+import { Fragment, useEffect, useState } from 'react';
+import { API_BASE_URL, fetchLiveTimeline, fetchTrafficFlows } from '../services/api';
+import { BarChart, Bar, CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts';
+import { SelectFilter, SourceFilter, TimeFilter } from '../components/InvestigationFilters';
+import { endpoint, errorMessage, formatTime, sourceName } from '../components/investigation';
+
+const pageSize = 25;
+const classes = ['BENIGN', 'Brute Force', 'Botnet', 'DoS', 'DDoS', 'Port Scan', 'SYN burst', 'Web Attack', 'Infiltration'];
+const protocols = ['TCP', 'UDP', 'ICMP', 'ICMPv6'];
+
+function LiveActivity({liveCount}) {
+  const [points, setPoints] = useState(null);
+  const [recent, setRecent] = useState([]);
+  const [failed, setFailed] = useState(false);
+  const [metric, setMetric] = useState('flows');
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer;
+    async function update() {
+      try {
+        const [data, latest] = await Promise.all([fetchLiveTimeline(controller.signal),
+          fetchTrafficFlows({source: 'live', limit: 8}, controller.signal)]);
+        if (!controller.signal.aborted) { setPoints(data); setRecent(latest.items); setFailed(false); }
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(update, 5000);
+      }
+    }
+    update();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [liveCount]);
+  return <section className="glass-panel space-y-3 rounded-xl p-4">
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div><h2 className="font-semibold">Live capture activity</h2>
+        <p className="text-xs text-slate-400">Last 15 minutes · per minute · UTC</p></div>
+      <SelectFilter label="Graph metric" value={metric} onChange={setMetric}
+        options={[['flows','Flows'], ['packets','Packets'], ['bytes','Bytes']]} />
+    </div>
+    {failed ? <p role="alert">Could not load live activity. Retrying…</p> : !points ? <p>Loading…</p> :
+      <><ResponsiveContainer width="100%" height={180}><BarChart data={points}>
+        <CartesianGrid stroke="#334155" vertical={false}/><XAxis dataKey="time" stroke="#94a3b8" minTickGap={20}/>
+        <YAxis stroke="#94a3b8" allowDecimals={false}/><Tooltip cursor={{fill:'#334155'}}/>
+        <Bar dataKey={metric} fill="#38bdf8" isAnimationActive={false}/>
+      </BarChart></ResponsiveContainer>
+      <p className="text-xs text-slate-400">{points.reduce((sum, p) => sum + p[metric], 0).toLocaleString()} {metric} recorded in this window.</p></>}
+    <h3 className="font-semibold">Latest live flows</h3>
+    {liveCount !== null && <p role="status" className="text-xs text-cyan-300">{liveCount === 0 ? 'Capture running · waiting for traffic on the selected adapter' : `Capture running · ${liveCount} flows in this session`}</p>}
+    {!failed && points && (recent.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs">
+      <caption className="sr-only">Eight most recent saved live flows, newest first</caption>
+      <thead className="text-slate-400"><tr>{['Time', 'Source → destination', 'Protocol', 'Packets', 'Classification'].map(title =>
+        <th key={title} scope="col" className="p-2">{title}</th>)}</tr></thead>
+      <tbody>{recent.map(flow => <tr key={flow.id} className="border-t border-slate-800">
+        <td className="p-2">{formatTime(flow.timestamp)}</td>
+        <td className="p-2 font-mono">{endpoint(flow.source_ip, flow.source_port)} → {endpoint(flow.destination_ip, flow.destination_port)}</td>
+        <td className="p-2">{flow.protocol}</td><td className="p-2">{flow.packet_count.toLocaleString()}</td>
+        <td className="p-2">{flow.prediction}</td></tr>)}</tbody>
+    </table></div> : <p className="text-sm text-slate-400">No live flows have been recorded yet.</p>)}
+    <details><summary className="cursor-pointer text-sm text-indigo-300">Use live flows for ML training</summary>
+      <p className="my-2 text-sm text-slate-400">Export up to 5,000 recent live records with retained measurements. Fill the label column using verified evidence and remove unreviewed rows before training. Flow IDs match the table below.</p>
+      <a className="text-sm text-indigo-300 underline" href={API_BASE_URL + '/traffic/live/training.csv'}>Download training CSV</a>
+    </details>
+  </section>;
+}
+
+function FlowResults({ source, hours, protocol, prediction, search, refreshKey }) {
+  const [page, setPage] = useState(1);
+  const [response, setResponse] = useState(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [selected, setSelected] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    let timer;
+    async function load() {
+      try {
+        const result = await fetchTrafficFlows({source: source || undefined, hours: hours || undefined,
+          protocol, prediction, search, page, limit: pageSize});
+        if (!active) return;
+        if (page > result.total_pages) {
+          setPage(result.total_pages);
+          return;
+        }
+        setResponse(result);
+        setError('');
+      } catch (err) {
+        if (active) setError(errorMessage(err, 'Traffic records could not be loaded.'));
+      } finally {
+        if (active) timer = setTimeout(load, 15000);
+      }
+    }
+    load();
+    return () => { active = false; clearTimeout(timer); };
+  }, [page, source, hours, protocol, prediction, search, refreshKey, attempt]);
+
+  function navigate(next) {
+    setResponse(null);
+    setError('');
+    setSelected(null);
+    setPage(next);
+  }
+
+  return <section aria-label="Traffic flows" className="glass-panel overflow-hidden rounded-xl">
+    <div className="flex items-center justify-between gap-3 p-4">
+      <h2 className="font-semibold">Traffic flows</h2>
+      {response && !error && <span className="text-xs text-slate-400">{response.total.toLocaleString()} matching</span>}
+    </div>
+    {error ? <p role="alert" className="px-4 pb-4 text-sm text-rose-300">{error} <button type="button" className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
+      : !response ? <p role="status" className="px-4 pb-4 text-sm text-slate-400">Loading traffic…</p>
+      : !response.items.length ? <p className="px-4 pb-4 text-sm text-slate-400">No flows match these filters.</p>
+      : <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs">
+        <thead className="border-y border-slate-800 text-slate-400"><tr>{['Classification', 'Event time', 'Source → destination', 'Protocol', 'Data source', 'Threat score'].map(label =>
+          <th scope="col" key={label} className="p-3">{label}</th>)}</tr></thead>
+        <tbody>{response.items.map(flow => <Fragment key={flow.id}>
+          <tr className="border-b border-slate-800 align-top">
+            <td className="p-3"><button className="font-semibold text-indigo-300 underline underline-offset-4" aria-expanded={selected === flow.id}
+              onClick={() => setSelected(id => id === flow.id ? null : flow.id)}>{flow.prediction}</button></td>
+            <td className="p-3">{formatTime(flow.timestamp)}</td>
+            <td className="p-3 font-mono">{endpoint(flow.source_ip, flow.source_port)}<br />→ {endpoint(flow.destination_ip, flow.destination_port)}</td>
+            <td className="p-3">{flow.protocol}</td><td className="p-3">{sourceName(flow.source)}</td>
+            <td className="p-3">{flow.threat_score} / 100</td>
+          </tr>
+          {selected === flow.id && <tr><td colSpan={6} className="space-y-1 bg-slate-950/50 p-4 text-sm">
+            <h3 className="font-semibold">Flow #{flow.id}</h3>
+            <p>{flow.packet_count.toLocaleString()} packets · {flow.byte_count.toLocaleString()} bytes · {flow.duration} seconds</p>
+            <p className="text-slate-400">Data source · {sourceName(flow.source)}</p>
+          </td></tr>}
+        </Fragment>)}</tbody>
+      </table></div>}
+    {response && !error && response.total_pages > 1 && <nav aria-label="Traffic pages" className="flex items-center justify-between gap-2 border-t border-slate-800 p-4 text-xs">
+      <button disabled={page <= 1} onClick={() => navigate(page - 1)} className="rounded border border-slate-700 px-3 py-1.5 disabled:opacity-40">Previous</button>
+      <span>Page {page} of {response.total_pages}</span>
+      <button disabled={page >= response.total_pages} onClick={() => navigate(page + 1)} className="rounded border border-slate-700 px-3 py-1.5 disabled:opacity-40">Next</button>
+    </nav>}
+  </section>;
+}
+
+export default function TrafficPage({ search = '', refreshKey, liveCount = null }) {
+  const [source, setSource] = useState('');
+  const [hours, setHours] = useState('');
+  const [protocol, setProtocol] = useState('');
+  const [prediction, setPrediction] = useState('');
+  const filters = {source, hours, protocol, prediction, search};
+
+  return <div className="space-y-4">
+    <h1 className="text-2xl font-bold">Network traffic</h1>
+    <LiveActivity liveCount={liveCount} />
+    <div className="glass-panel flex flex-wrap items-end gap-3 rounded-xl p-4">
+      <SourceFilter value={source} onChange={setSource} />
+      <TimeFilter value={hours} onChange={setHours} />
+      <SelectFilter label="Protocol" value={protocol} onChange={setProtocol} options={[['', 'All protocols'], ...protocols.map(name => [name, name])]} />
+      <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-400">Classification
+        <input value={prediction} onChange={event => setPrediction(event.target.value)} list="flow-classifications" placeholder="All classifications"
+          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus-visible:outline-indigo-400" />
+        <datalist id="flow-classifications">{classes.map(name => <option key={name} value={name} />)}</datalist>
+      </label>
+    </div>
+    <FlowResults key={JSON.stringify(filters)} {...filters} refreshKey={`${refreshKey}-${liveCount}`} />
+  </div>;
+}

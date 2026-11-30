@@ -1,0 +1,145 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Sidebar from './components/Sidebar';
+import Navbar from './components/Navbar';
+import DashboardPage from './pages/DashboardPage';
+import TrafficPage from './pages/TrafficPage';
+import AlertsPage from './pages/AlertsPage';
+import DetectionsPage from './pages/DetectionsPage';
+import AnalyticsPage from './pages/AnalyticsPage';
+import ModelsPage from './pages/ModelsPage';
+import PcapAnalysisPage from './pages/PcapAnalysisPage';
+import SettingsPage from './pages/SettingsPage';
+import { fetchHealth, fetchDashboard } from './services/api';
+import { openMonitor } from './services/websocket';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [menu, setMenu] = useState(false);
+  const [health, setHealth] = useState(null);
+  const [dashboard, setDashboard] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [source, setSource] = useState('');
+  const [hours, setHours] = useState('');
+  const [search, setSearch] = useState('');
+  const [alertFilters, setAlertFilters] = useState({});
+  const [selectedAlert, setSelectedAlert] = useState(null);
+  const [session, setSession] = useState(null);
+  const [notice, setNotice] = useState('');
+  const socketRef = useRef(null);
+  const refresh = useCallback(() => setRevision(v => v + 1), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let busy = false;
+    async function load() {
+      if (busy) return;
+      busy = true;
+      try {
+        const [h, data] = await Promise.all([fetchHealth(controller.signal),
+          fetchDashboard({source: source || undefined, hours: hours || undefined}, controller.signal)]);
+        if (!controller.signal.aborted) {
+          setHealth(h);
+          setDashboard({source, hours, data});
+          setLoadError('');
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setHealth(null);
+          setLoadError('Could not refresh the dashboard. Check the local API connection and try again.');
+        }
+      } finally {
+        busy = false;
+      }
+    }
+    load();
+    const timer = setInterval(load, 10000);
+    return () => { clearInterval(timer); controller.abort(); };
+  }, [source, hours, revision]);
+
+  useEffect(() => () => {
+    const socket = socketRef.current;
+    socketRef.current = null;
+    socket?.close();
+  }, []);
+
+  function toggleMonitoring(options) {
+    if (socketRef.current) {
+      const socket = socketRef.current;
+      socketRef.current = null;
+      socket.close();
+      setSession(null);
+      refresh();
+      return;
+    }
+    if (!options?.mode) return;
+    setNotice('');
+    setSession({mode: options.mode, pending: true, flows: 0, dropped: 0});
+    try {
+      const socket = openMonitor(options, ({type, data}) => {
+        if (socketRef.current !== socket) return;
+        if (type === 'MONITOR_STATUS' && data.state === 'running') {
+          setSession(previous => previous && {...previous, pending: false});
+          if (options.mode === 'live') navigate('traffic');
+        } else if (type === 'TRAFFIC_FLOW') {
+          setSession(previous => previous && {...previous, flows: previous.flows + data.batch_flow_count,
+            dropped: data.dropped_packets ?? 0});
+        } else if (type === 'MONITOR_ERROR' || data.state === 'complete') {
+          setNotice(data.detail);
+        }
+      }, event => {
+        if (socketRef.current !== socket) return;
+        socketRef.current = null;
+        setSession(null);
+        if (event.code !== 1000) setNotice(value => value || 'Monitoring disconnected. Check the local API and try again.');
+        refresh();
+      });
+      socketRef.current = socket;
+    } catch {
+      setSession(null);
+      setNotice('Could not open the monitoring connection.');
+    }
+  }
+
+  function navigate(page) {
+    setActiveTab(page);
+    setMenu(false);
+    setSelectedAlert(null);
+    setAlertFilters({});
+    setSearch('');
+  }
+  function viewAlerts(attackType = '', alert = null) {
+    navigate('alerts');
+    setAlertFilters({initialAttackType: attackType, initialSource: source, initialHours: hours});
+    setSelectedAlert(alert);
+  }
+  const visibleData = dashboard?.source === source && dashboard?.hours === hours ? dashboard.data : null;
+
+  return <div className="flex min-h-screen bg-[#0b0f17] text-slate-100 font-sans">
+    {menu && <button aria-label="Close navigation" onClick={() => setMenu(false)} className="fixed inset-0 z-20 bg-black/60 md:hidden" />}
+    <div className={menu ? 'fixed inset-y-0 left-0 z-30 md:static' : 'hidden md:block'}>
+      <Sidebar activeTab={activeTab} setActiveTab={navigate} isMonitoring={Boolean(session && !session.pending)} monitoringMode={session?.mode} />
+    </div>
+    <div className="flex min-w-0 flex-1 flex-col">
+      <Navbar health={health} onRefresh={refresh} onOpenMenu={() => setMenu(value => !value)}
+        isMonitoring={Boolean(session && !session.pending)} monitoringPending={Boolean(session?.pending)}
+        monitoringMode={session?.mode} monitoringStats={session} toggleMonitoring={toggleMonitoring}
+        search={search} setSearch={value => { if (activeTab !== 'traffic' && activeTab !== 'alerts') navigate('alerts'); setSearch(value); }} />
+      <main className="min-w-0 flex-1 p-3 sm:p-6">
+        {loadError && <p role="alert" className="mb-4 rounded-lg border border-amber-700 p-3 text-sm">{loadError} <button className="underline" onClick={refresh}>Retry</button></p>}
+        {notice && <div role="status" className="mb-4 flex justify-between gap-3 rounded-lg bg-slate-800 p-3 text-sm">{notice}<button onClick={() => setNotice('')}>Dismiss</button></div>}
+        {activeTab === 'dashboard' && <DashboardPage data={visibleData} source={source} onSourceChange={setSource} hours={hours} onHoursChange={setHours}
+          onSelectAlert={alert => viewAlerts('', alert)} setActiveTab={navigate} onViewAlerts={viewAlerts} />}
+        {activeTab === 'alerts' && <AlertsPage search={search} {...alertFilters} selectedAlert={selectedAlert} onSelectAlert={setSelectedAlert}
+          attackTypes={dashboard?.data.known_attack_types || []} refreshKey={revision} onChanged={refresh} />}
+        {activeTab === 'traffic' && <TrafficPage search={search} refreshKey={revision}
+          liveCount={session?.mode === 'live' && !session.pending ? session.flows : null} />}
+        {activeTab === 'pcap' && <PcapAnalysisPage onAnalyzed={refresh} />}
+        {activeTab === 'detections' && <DetectionsPage onAnalyzed={refresh} />}
+        {activeTab === 'analytics' && <AnalyticsPage key={revision} />}
+        {activeTab === 'models' && <ModelsPage key={revision} />}
+        {activeTab === 'settings' && <SettingsPage />}
+      </main>
+    </div>
+  </div>;
+}
