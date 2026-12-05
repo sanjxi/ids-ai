@@ -16,7 +16,8 @@ def capture_interfaces():
 class HeaderCapture:
     """One passive interface reader. Only parsed IP headers enter the bounded buffer."""
 
-    def __init__(self, interface, local_ports, capacity=512):
+    # A three-second window must retain enough headers to assess the 1,000 pps flood rule.
+    def __init__(self, interface, local_ports, capacity=8192):
         self.interface = interface
         self.local_ports = local_ports
         self.capacity = capacity

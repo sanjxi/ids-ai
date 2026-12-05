@@ -47,7 +47,7 @@ export default function ModelsPage() {
                 {status}
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-1">{models[0]?.labels?.join(' · ') || 'Header-based fallback detection'}</p>
+            <p className="text-xs text-slate-400 mt-1">{models.find(m => m.id === 1)?.labels?.join(' · ') || 'Header-based fallback detection'}</p>
           </div>
         </div>
 
@@ -65,6 +65,7 @@ export default function ModelsPage() {
               <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div>
                   <h4 className="font-bold text-slate-200 text-sm">{m.model_name}</h4>
+                  <p className="text-xs text-indigo-300">{m.purpose}</p>
                   <span className="text-[11px] text-slate-400 font-mono">Dataset: {m.dataset_name}</span>
                 </div>
                 <Award className="w-5 h-5 text-amber-400" />
@@ -76,7 +77,7 @@ export default function ModelsPage() {
                   <span className="font-extrabold text-emerald-400 text-base">{Number.isFinite(m.accuracy) ? (m.accuracy * 100).toFixed(2) + '%' : 'Unavailable'}</span>
                 </div>
                 <div className="p-2.5 bg-slate-900/80 rounded border border-slate-800">
-                  <span className="text-slate-500 block">F1 Score</span>
+                  <span className="text-slate-500 block">{m.test_rows ? `Macro F1 · ${m.test_rows} test flows` : 'F1 score'}</span>
                   <span className="font-extrabold text-indigo-400 text-base">{Number.isFinite(m.f1_score) ? (m.f1_score * 100).toFixed(2) + '%' : 'Unavailable'}</span>
                 </div>
                 <div className="p-2.5 bg-slate-900/80 rounded border border-slate-800">
@@ -88,6 +89,15 @@ export default function ModelsPage() {
                   <span className="font-bold text-slate-200">{Number.isFinite(m.recall) ? (m.recall * 100).toFixed(2) + '%' : 'Unavailable'}</span>
                 </div>
               </div>
+              {m.confusion_matrix?.length === m.labels?.length && m.labels?.length > 0 && <details>
+                <summary className="cursor-pointer text-sm text-indigo-300">Results by class</summary>
+                <table className="mt-2 w-full text-left text-xs"><thead><tr>
+                  <th>Actual class</th><th>Correct / tested</th><th>Missed as</th>
+                </tr></thead><tbody>{m.confusion_matrix.map((row, i) => <tr key={m.labels[i]}>
+                  <td className="py-1">{m.labels[i]}</td><td>{row[i]} / {row.reduce((a,b) => a+b, 0)}</td>
+                  <td>{row.flatMap((n,j) => j !== i && n ? [m.labels[j] + ' (' + n + ')'] : []).join(', ') || '—'}</td>
+                </tr>)}</tbody></table>
+              </details>}
             </div>
           ))
         ) : (

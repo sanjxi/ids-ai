@@ -22,6 +22,8 @@ class NIDSExplainer:
         if detection_method == "heuristic":
             if prediction == "SYN burst":
                 indicators.append("The SYN burst rule matched recurrent SYN flags with no observed ACK.")
+            elif prediction in {"UDP Flood", "ICMP Flood", "DoS"}:
+                indicators.append(f"The {prediction} rule matched the protocol, high packet rate and predominantly forward traffic.")
         else:
             indicators.append(f"The classifier assigned the label {prediction}.")
         return indicators

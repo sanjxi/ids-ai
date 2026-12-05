@@ -6,8 +6,8 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import f1_score
-from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
+from tempfile import NamedTemporaryFile
 
 FIELDS = ["flow_duration", "fwd_pkts_count", "bwd_pkts_count", "total_bytes", "destination_port", "protocol"]
 ARTIFACT = Path(__file__).resolve().parents[2] / "backend/models/summary_model.joblib"
@@ -37,20 +37,42 @@ def demo_data():
     return pd.concat(frames, ignore_index=True)
 
 
+def split_by_class(labels):
+    rng = np.random.default_rng(94)
+    training, testing = [], []
+    for label in sorted(labels.unique()):
+        rows = rng.permutation(np.flatnonzero(labels.to_numpy() == label))
+        if len(rows) < 2:
+            raise ValueError(f"Class {label!r} needs at least two labeled examples for separate training and test sets.")
+        count = max(1, round(len(rows) * .25))
+        testing.extend(rows[:count])
+        training.extend(rows[count:])
+    return rng.permutation(training), rng.permutation(testing)
+
+
 def train(dataset=None):
     data = pd.read_csv(dataset) if dataset else demo_data()
     x = data[FIELDS].apply(pd.to_numeric)
     y = data["label"].astype("string").str.strip()
     if not np.isfinite(x).all().all() or y.isna().any() or y.eq("").any() or y.nunique() < 2:
         raise ValueError("Training requires finite measurements and at least two named classes.")
-    train_x, test_x, train_y, test_y = train_test_split(x, y, test_size=.25, stratify=y, random_state=94)
-    model = RandomForestClassifier(n_estimators=80, min_samples_leaf=3, random_state=42).fit(train_x, train_y)
-    predicted = model.predict(test_x)
+    training, testing = split_by_class(y)
+    model = RandomForestClassifier(n_estimators=80, min_samples_leaf=3, random_state=42).fit(x.iloc[training], y.iloc[training])
+    test_y = y.iloc[testing]
+    predicted = model.predict(x.iloc[testing])
     evaluation = dict(macro_f1=float(f1_score(test_y, predicted, average="macro")),
+                      accuracy=float(accuracy_score(test_y, predicted)),
+                      precision=float(precision_score(test_y, predicted, average="macro", zero_division=0)),
+                      recall=float(recall_score(test_y, predicted, average="macro", zero_division=0)),
+                      confusion_matrix=confusion_matrix(test_y, predicted, labels=model.classes_).tolist(),
                       test_rows=len(test_y), dataset=Path(dataset).name if dataset else "Synthetic flow profiles")
-    tmp = ARTIFACT.with_suffix(".tmp")
-    joblib.dump(dict(model=model, fields=FIELDS, evaluation=evaluation), tmp)
-    tmp.replace(ARTIFACT)
+    with NamedTemporaryFile(dir=ARTIFACT.parent, delete=False) as handle:
+        tmp = Path(handle.name)
+    try:
+        joblib.dump(dict(model=model, fields=FIELDS, evaluation=evaluation), tmp)
+        tmp.replace(ARTIFACT)
+    finally:
+        tmp.unlink(missing_ok=True)
     print(evaluation)
 
 

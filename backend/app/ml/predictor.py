@@ -12,6 +12,14 @@ from app.services.risk_engine import RiskEngine
 logger = logging.getLogger(__name__)
 
 
+def flood_pattern(features):
+    forward = features.get("fwd_pkts_count", 0)
+    reverse = features.get("bwd_pkts_count", 0)
+    if forward >= 1000 and features.get("packet_rate", 0) >= 1000 and forward >= 10 * max(1, reverse):
+        return {1: "ICMP Flood", 58: "ICMP Flood", 17: "UDP Flood", 6: "DoS"}.get(features.get("protocol"))
+    return None
+
+
 @dataclass
 class Detection:
     prediction: str
@@ -59,6 +67,10 @@ class NIDSPredictor:
         }
 
     def classify(self, features):
+        flood = flood_pattern(features)
+        if flood in {"UDP Flood", "ICMP Flood"}:
+            score, severity = RiskEngine.calculate_threat_score(flood, 0, features)
+            return Detection(flood, 0, score, severity, "heuristic", "Header rules", [])
         data = self._model_data
         if data:
             try:
@@ -102,7 +114,7 @@ class NIDSPredictor:
         ack = int(features.get("ack_flag_cnt", 0))
         burst = (features.get("protocol") == 6 and features.get("flow_duration", 0) > 0 and
                  features.get("packet_rate", 0) > 300 and syn > 20 and ack == 0)
-        prediction = "SYN burst" if burst else "BENIGN"
+        prediction = "SYN burst" if burst else (flood or "BENIGN")
         score, severity = RiskEngine.calculate_threat_score(prediction, 0.0, features)
         return Detection(prediction, 0.0, score, severity, "heuristic", "Header rules", [])
 

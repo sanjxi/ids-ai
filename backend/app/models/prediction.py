@@ -1,13 +1,13 @@
-from datetime import datetime
 import json
 from sqlalchemy import Column, Integer, String, Float, DateTime, Text
 from app.database import Base
+from app.services.observation import utc_now
 
 class Prediction(Base):
     __tablename__ = "predictions"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    timestamp = Column(DateTime, default=utc_now, index=True)
     model_name = Column(String(50), nullable=False)
     prediction = Column(String(50), nullable=False, index=True)
     confidence = Column(Float, nullable=False)

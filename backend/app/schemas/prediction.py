@@ -77,6 +77,7 @@ class PredictionRequest(BaseModel):
 
 
 class SummaryEstimate(BaseModel):
+    review_reason: str | None = None
     prediction: str
     confidence: float
     model: str

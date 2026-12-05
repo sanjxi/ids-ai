@@ -123,7 +123,7 @@ class PacketParser:
         if not math.isfinite(timestamp) or not 0 <= timestamp < 253402300799:
             raise ValueError("Capture contains an unsupported packet timestamp.")
         return {
-            "id": index + 1, "timestamp": timestamp, "length": len(pkt),
+            "id": index + 1, "timestamp": timestamp, "length": pkt.wirelen or len(pkt),
             "src_ip": layer.src, "dst_ip": layer.dst, "protocol": name,
             "protocol_num": proto, "src_port": src_port, "dst_port": dst_port, "flags": flags
         }
@@ -159,6 +159,7 @@ class PacketParser:
                         yield None
                         continue
                     packet.time = timestamp
+                    packet.wirelen = metadata.wirelen
                     yield cls.parse_header(packet, decoded - 1)
         except ValueError:
             raise

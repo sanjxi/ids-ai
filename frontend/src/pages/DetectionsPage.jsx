@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ContentDetection from '../components/ContentDetection';
 import { predictFlow } from '../services/api';
 import SeverityBadge from '../components/SeverityBadge';
 import ThreatGauge from '../components/ThreatGauge';
@@ -45,6 +46,7 @@ function NumericFields({ entries, values, onEdit, required = false }) {
 }
 
 export default function DetectionsPage({ onAnalyzed }) {
+  const [mode, setMode] = useState('flow');
   const [values, setValues] = useState(initial);
   const [result, setResult] = useState(null);
   const [pending, setPending] = useState(false);
@@ -75,7 +77,12 @@ export default function DetectionsPage({ onAnalyzed }) {
   }
 
   return <div className="space-y-4">
-    <h1 className="text-2xl font-bold">Manual flow prediction</h1>
+    <h1 className="text-2xl font-bold">Detections</h1>
+    <label className="block text-sm">Detection format <select value={mode} onChange={e => setMode(e.target.value)}
+      className="ml-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2">
+      <option value="flow">Network flow</option><option value="url">Website or YouTube URL</option>
+      <option value="screen">Application window or browser tab</option></select></label>
+    {mode !== 'flow' ? <ContentDetection key={mode} mode={mode}/> : <>
     <p className="text-sm text-slate-400">Enter flow measurements to see the basic model’s class estimate and confidence. The recorded assessment also checks available evidence and applies your alert settings.</p>
     <div className="grid items-start gap-4 xl:grid-cols-2">
       <form onSubmit={submit} className="glass-panel space-y-4 rounded-xl p-5">
@@ -100,9 +107,11 @@ export default function DetectionsPage({ onAnalyzed }) {
         {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
       </form>
       {result && <section aria-live="polite" className="glass-panel space-y-4 rounded-xl p-5">
+        {!result.summary_estimate && <p className="text-sm text-amber-300">Basic model estimate unavailable. The recorded flow assessment is shown below.</p>}
         {result.summary_estimate && <div className="space-y-2 border-b border-slate-700 pb-4">
           <p className="text-sm text-indigo-300">ML prediction · {result.summary_estimate.model}</p>
-          <h2 className="text-2xl font-semibold">{result.summary_estimate.prediction}</h2>
+          <h2 className="text-2xl font-semibold">{result.summary_estimate.review_reason ? 'Needs review' : result.summary_estimate.prediction}</h2>
+          {result.summary_estimate.review_reason && <p>Candidate · {result.summary_estimate.prediction}. {result.summary_estimate.review_reason}</p>}
           <p>Class confidence {(result.summary_estimate.confidence * 100).toFixed(1)}%</p>
           <p className="text-sm text-slate-300">Held-out macro F1 {result.summary_estimate.macro_f1.toFixed(3)} · {result.summary_estimate.test_rows.toLocaleString()} test flows · {result.summary_estimate.dataset}</p>
         </div>}
@@ -117,6 +126,6 @@ export default function DetectionsPage({ onAnalyzed }) {
           <ul className="mt-2 space-y-1 text-xs text-slate-300">{result.feature_importance.map(item =>
             <li key={item.feature}>{item.feature.replaceAll('_', ' ')} · {(item.importance * 100).toFixed(1)}%</li>)}</ul></details>}
       </section>}
-    </div>
+    </div></>}
   </div>;
 }

@@ -117,6 +117,30 @@ def test_invalid_capture_rolls_back_and_cleans_temp(db, tmp_path, monkeypatch):
     assert exc.value.status_code == 413 and list(uploads.iterdir()) == []
 
 
+def test_shortened_capture_uses_original_packet_length(tmp_path):
+    import struct
+    raw = bytes(packets()[1])
+    path = tmp_path / "headers.pcap"
+    path.write_bytes(struct.pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
+                     + struct.pack("<IIII", 1000, 0, len(raw), 1400) + raw)
+    flow = FlowExtractor.extract_flows(PacketParser.parse_pcap(path))[0]
+    assert flow["total_bytes"] == flow["avg_pkt_size"] == 1400
+
+
+def test_damaged_optional_summary_model_preserves_flow_analysis(db, tmp_path, monkeypatch):
+    from app.ml.summary_model import load_summary_model
+    monkeypatch.setattr(settings, "MODEL_DIR", tmp_path)
+    (tmp_path / "summary_model.joblib").write_bytes(b"invalid artifact")
+    load_summary_model.cache_clear()
+    try:
+        event = predict_single_flow(PredictionRequest(flow_duration=1, fwd_pkts_count=2,
+                                    bwd_pkts_count=2, total_bytes=256), db)
+        assert event["summary_estimate"] is None
+        assert db.query(TrafficFlow).count() == 1
+    finally:
+        load_summary_model.cache_clear()
+
+
 def test_multiflow_write_is_atomic(db, tmp_path, monkeypatch):
     path = tmp_path / "sample.pcap"
     wrpcap(str(path), packets())
@@ -156,6 +180,44 @@ def test_single_packet_cannot_establish_port_scan_or_login_failure(monkeypatch):
                 "syn_flag_cnt": 1, "fwd_pkts_count": 1, "packet_rate": 0}
     result = predictor.classify(features)
     assert result.prediction == "BENIGN" and result.detection_method == "heuristic"
+
+
+@pytest.mark.parametrize("protocol,label", [(17, "UDP Flood"), (1, "ICMP Flood"), (58, "ICMP Flood")])
+def test_full_flow_flood_uses_measured_protocol(protocol, label):
+    result = predictor.classify(dict(protocol=protocol, fwd_pkts_count=6000, bwd_pkts_count=3,
+                                     packet_rate=3000, flow_duration=2))
+    assert (result.prediction, result.detection_method) == (label, "heuristic")
+
+
+def test_history_delete_preserves_alerts_and_other_flows(db):
+    from app.api.traffic import delete_traffic_flow
+    request = PredictionRequest(flow_duration=1, fwd_pkts_count=5000, bwd_pkts_count=1,
+                                total_bytes=300000, protocol=17)
+    predict_single_flow(request, db)
+    predict_single_flow(request, db)
+    first, second = db.query(TrafficFlow).order_by(TrafficFlow.id).all()
+    identifier = first.id
+    timestamp = datetime.fromisoformat(first.to_dict()["timestamp"])
+    assert db.query(Alert).count() == 2
+    assert delete_traffic_flow(identifier, timestamp, db).status_code == 204
+    assert db.query(TrafficFlow).one().id == second.id and db.query(Alert).count() == 2
+    with pytest.raises(HTTPException) as missing:
+        delete_traffic_flow(identifier, timestamp, db)
+    assert missing.value.status_code == 404
+
+
+def test_delete_all_flow_history(db):
+    from app.api.traffic import delete_traffic_history
+    request = PredictionRequest(flow_duration=1, fwd_pkts_count=5000, bwd_pkts_count=1,
+                                total_bytes=300000, protocol=17)
+    for _ in range(2):
+        predict_single_flow(request, db)
+    db.query(TrafficFlow).first().source = "live"
+    db.commit()
+    assert delete_traffic_history(db) == {"deleted": 2}
+    assert db.query(TrafficFlow).count() == 0
+    assert db.query(Alert).count() == db.query(Prediction).count() == 2
+    assert delete_traffic_history(db) == {"deleted": 0}
 
 
 def test_manual_summary_examples_and_corroboration(db):

@@ -1,6 +1,6 @@
-from datetime import datetime
 from sqlalchemy import Column, Integer, String, Float, DateTime, Text
 from app.database import Base
+from app.services.observation import utc_now
 
 class ModelMetadata(Base):
     __tablename__ = "model_metadata"
@@ -9,7 +9,7 @@ class ModelMetadata(Base):
     model_name = Column(String(50), nullable=False, unique=True)
     version = Column(String(20), default="1.0.0")
     dataset_name = Column(String(50), nullable=False)
-    trained_at = Column(DateTime, default=datetime.utcnow)
+    trained_at = Column(DateTime, default=utc_now)
     accuracy = Column(Float, nullable=False)
     precision = Column(Float, nullable=False)
     recall = Column(Float, nullable=False)

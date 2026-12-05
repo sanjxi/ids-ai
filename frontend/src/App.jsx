@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar';
 import Navbar from './components/Navbar';
-import DashboardPage from './pages/DashboardPage';
-import TrafficPage from './pages/TrafficPage';
-import AlertsPage from './pages/AlertsPage';
-import DetectionsPage from './pages/DetectionsPage';
-import AnalyticsPage from './pages/AnalyticsPage';
-import ModelsPage from './pages/ModelsPage';
-import PcapAnalysisPage from './pages/PcapAnalysisPage';
-import SettingsPage from './pages/SettingsPage';
 import { fetchHealth, fetchDashboard } from './services/api';
 import { openMonitor } from './services/websocket';
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const TrafficPage = lazy(() => import('./pages/TrafficPage'));
+const AlertsPage = lazy(() => import('./pages/AlertsPage'));
+const DetectionsPage = lazy(() => import('./pages/DetectionsPage'));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
+const ModelsPage = lazy(() => import('./pages/ModelsPage'));
+const PcapAnalysisPage = lazy(() => import('./pages/PcapAnalysisPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -128,6 +129,7 @@ export default function App() {
       <main className="min-w-0 flex-1 p-3 sm:p-6">
         {loadError && <p role="alert" className="mb-4 rounded-lg border border-amber-700 p-3 text-sm">{loadError} <button className="underline" onClick={refresh}>Retry</button></p>}
         {notice && <div role="status" className="mb-4 flex justify-between gap-3 rounded-lg bg-slate-800 p-3 text-sm">{notice}<button onClick={() => setNotice('')}>Dismiss</button></div>}
+        <Suspense fallback={<p role="status">Loading page…</p>}>
         {activeTab === 'dashboard' && <DashboardPage data={visibleData} source={source} onSourceChange={setSource} hours={hours} onHoursChange={setHours}
           onSelectAlert={alert => viewAlerts('', alert)} setActiveTab={navigate} onViewAlerts={viewAlerts} />}
         {activeTab === 'alerts' && <AlertsPage search={search} {...alertFilters} selectedAlert={selectedAlert} onSelectAlert={setSelectedAlert}
@@ -139,6 +141,7 @@ export default function App() {
         {activeTab === 'analytics' && <AnalyticsPage key={revision} />}
         {activeTab === 'models' && <ModelsPage key={revision} />}
         {activeTab === 'settings' && <SettingsPage />}
+        </Suspense>
       </main>
     </div>
   </div>;

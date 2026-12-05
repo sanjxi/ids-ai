@@ -4,6 +4,11 @@ from typing import Literal
 ObservationSource = Literal["live", "pcap", "manual", "demo", "legacy"]
 
 
+def utc_now():
+    """UTC wall time for the existing timezone-naive SQL DateTime columns."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 def utc_string(value):
     if value is None:
         return None

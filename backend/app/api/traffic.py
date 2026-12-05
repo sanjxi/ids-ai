@@ -6,7 +6,7 @@ from fastapi.responses import Response
 from sqlalchemy import func
 from app.config import settings
 from app.models.traffic_flow import TrafficFlow
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -14,6 +14,27 @@ from app.services.observation import ObservationSource
 from app.services.flow_service import FlowService
 
 router = APIRouter()
+
+
+@router.delete("/traffic")
+def delete_traffic_history(db: Session = Depends(get_db)):
+    removed = db.query(TrafficFlow).delete(synchronize_session=False)
+    db.commit()
+    return {"deleted": removed}
+
+
+@router.delete("/traffic/{flow_id}", status_code=204)
+def delete_traffic_flow(flow_id: int, timestamp: datetime, db: Session = Depends(get_db)):
+    if timestamp.tzinfo is None:
+        raise HTTPException(422, "Include the flow timestamp with its timezone.")
+    observed = timestamp.astimezone(timezone.utc).replace(tzinfo=None)
+    removed = db.query(TrafficFlow).filter(
+        TrafficFlow.id == flow_id, TrafficFlow.timestamp == observed
+    ).delete(synchronize_session=False)
+    if not removed:
+        raise HTTPException(404, "This flow is no longer in history.")
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/traffic/live/timeline")

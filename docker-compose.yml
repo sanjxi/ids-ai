@@ -8,9 +8,10 @@ services:
     environment:
       - PORT=8000
       - HOST=0.0.0.0
-      - DATABASE_URL=sqlite:///./nids.db
+      - DATABASE_URL=sqlite:////app/data/nids.db
       - ENVIRONMENT=production
     volumes:
+      - traffic-data:/app/data
       - ./backend/models:/app/models
       - ./backend/uploads:/app/uploads
     restart: unless-stopped
@@ -24,3 +25,6 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  traffic-data:

@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from app.ml.predictor import Detection
+from app.ml.predictor import Detection, flood_pattern
 from app.models.traffic_flow import TrafficFlow
 from app.services.risk_engine import RiskEngine
 
@@ -23,8 +23,8 @@ def assess_manual_summary(db, features):
     if f.get("failed_sign_ins", 0) >= 5:
         label = "Brute Force"
         reason = f"The supplied authentication evidence records {f['failed_sign_ins']} failed sign-ins."
-    elif proto in (1, 6, 17, 58) and forward >= 1000 and rate >= 1000 and forward >= 10 * max(1, reverse):
-        label = {1: "ICMP Flood", 58: "ICMP Flood", 17: "UDP Flood", 6: "DoS"}[proto]
+    elif flood := flood_pattern(f):
+        label = flood
         reason = "High packet rate and predominantly forward traffic match the flood screening rule."
         if proto == 6 and known_pair:
             other = recent.filter(

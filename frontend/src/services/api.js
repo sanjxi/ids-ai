@@ -41,6 +41,8 @@ export const fetchTrafficFlows = async (params = {}, signal) => {
 };
 
 export const fetchLiveTimeline = async signal => (await api.get('/traffic/live/timeline', {signal})).data;
+export const deleteTrafficFlow = flow => api.delete(`/traffic/${flow.id}`, {params: {timestamp: flow.timestamp}});
+export const deleteTrafficHistory = async () => (await api.delete('/traffic')).data;
 
 export const fetchAnalytics = async () => {
   const res = await api.get('/analytics');

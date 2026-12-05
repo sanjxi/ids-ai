@@ -1,14 +1,13 @@
-from datetime import datetime
 from sqlalchemy import Column, Integer, String, Float, DateTime
 from app.database import Base
-from app.services.observation import utc_string
+from app.services.observation import utc_now, utc_string
 from sqlalchemy import JSON
 
 class Alert(Base):
     __tablename__ = "alerts"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    timestamp = Column(DateTime, default=utc_now, index=True)
     source_ip = Column(String(45), nullable=False, index=True)
     destination_ip = Column(String(45), nullable=False, index=True)
     protocol = Column(String(10), nullable=False, index=True)

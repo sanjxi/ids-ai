@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { API_BASE_URL, fetchLiveTimeline, fetchTrafficFlows } from '../services/api';
+import { API_BASE_URL, deleteTrafficFlow, deleteTrafficHistory, fetchLiveTimeline, fetchTrafficFlows } from '../services/api';
 import { BarChart, Bar, CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts';
 import { SelectFilter, SourceFilter, TimeFilter } from '../components/InvestigationFilters';
 import { endpoint, errorMessage, formatTime, sourceName } from '../components/investigation';
@@ -8,7 +8,7 @@ const pageSize = 25;
 const classes = ['BENIGN', 'Brute Force', 'Botnet', 'DoS', 'DDoS', 'Port Scan', 'SYN burst', 'Web Attack', 'Infiltration'];
 const protocols = ['TCP', 'UDP', 'ICMP', 'ICMPv6'];
 
-function LiveActivity({liveCount}) {
+function LiveActivity({liveCount, historyVersion}) {
   const [points, setPoints] = useState(null);
   const [recent, setRecent] = useState([]);
   const [failed, setFailed] = useState(false);
@@ -29,7 +29,7 @@ function LiveActivity({liveCount}) {
     }
     update();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [liveCount]);
+  }, [liveCount, historyVersion]);
   return <section className="glass-panel space-y-3 rounded-xl p-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><h2 className="font-semibold">Live capture activity</h2>
@@ -63,12 +63,48 @@ function LiveActivity({liveCount}) {
   </section>;
 }
 
-function FlowResults({ source, hours, protocol, prediction, search, refreshKey }) {
+function FlowResults({ source, hours, protocol, prediction, search, refreshKey, onDeleted }) {
   const [page, setPage] = useState(1);
   const [response, setResponse] = useState(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [message, setMessage] = useState('');
+
+  async function clearHistory() {
+    if (!window.confirm('Permanently delete all saved traffic flows from every source and page, including flows hidden by filters? This also removes their live graph and training export data. Existing alerts are kept.')) return;
+    setDeleting('all');
+    try {
+      const {deleted} = await deleteTrafficHistory();
+      setSelected(null);
+      setPage(1);
+      setResponse(null);
+      setMessage(`Deleted ${deleted.toLocaleString()} traffic ${deleted === 1 ? 'flow' : 'flows'}.`);
+      onDeleted();
+    } catch (err) {
+      setMessage(errorMessage(err, 'Could not clear traffic history. Please retry.'));
+    } finally {
+      setDeleting(null);
+      setAttempt(n => n + 1);
+    }
+  }
+
+  async function remove(flow) {
+    if (!window.confirm(`Permanently delete flow #${flow.id} from traffic history?`)) return;
+    setDeleting(flow.id);
+    try {
+      await deleteTrafficFlow(flow);
+      setSelected(null);
+      setMessage(`Deleted flow #${flow.id}.`);
+      onDeleted();
+    } catch (err) {
+      setMessage(errorMessage(err, 'Could not delete the flow. Please retry.'));
+    } finally {
+      setDeleting(null);
+      setAttempt(n => n + 1);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -105,12 +141,17 @@ function FlowResults({ source, hours, protocol, prediction, search, refreshKey }
     <div className="flex items-center justify-between gap-3 p-4">
       <h2 className="font-semibold">Traffic flows</h2>
       {response && !error && <span className="text-xs text-slate-400">{response.total.toLocaleString()} matching</span>}
+      <button type="button" disabled={deleting !== null} onClick={clearHistory}
+        className="rounded border border-rose-800 px-3 py-1.5 text-sm text-rose-300 disabled:opacity-50">
+        {deleting === 'all' ? 'Deleting history…' : 'Delete all history'}
+      </button>
     </div>
+    {message && <p role="status" className="px-4 pb-2 text-sm">{message}</p>}
     {error ? <p role="alert" className="px-4 pb-4 text-sm text-rose-300">{error} <button type="button" className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
       : !response ? <p role="status" className="px-4 pb-4 text-sm text-slate-400">Loading traffic…</p>
       : !response.items.length ? <p className="px-4 pb-4 text-sm text-slate-400">No flows match these filters.</p>
       : <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs">
-        <thead className="border-y border-slate-800 text-slate-400"><tr>{['Classification', 'Event time', 'Source → destination', 'Protocol', 'Data source', 'Threat score'].map(label =>
+        <thead className="border-y border-slate-800 text-slate-400"><tr>{['Classification', 'Event time', 'Source → destination', 'Protocol', 'Data source', 'Threat score', 'Actions'].map(label =>
           <th scope="col" key={label} className="p-3">{label}</th>)}</tr></thead>
         <tbody>{response.items.map(flow => <Fragment key={flow.id}>
           <tr className="border-b border-slate-800 align-top">
@@ -120,8 +161,10 @@ function FlowResults({ source, hours, protocol, prediction, search, refreshKey }
             <td className="p-3 font-mono">{endpoint(flow.source_ip, flow.source_port)}<br />→ {endpoint(flow.destination_ip, flow.destination_port)}</td>
             <td className="p-3">{flow.protocol}</td><td className="p-3">{sourceName(flow.source)}</td>
             <td className="p-3">{flow.threat_score} / 100</td>
+            <td className="p-3"><button type="button" disabled={deleting !== null} aria-label={`Delete flow #${flow.id}`}
+              onClick={() => remove(flow)} className="text-rose-300 underline disabled:opacity-50">{deleting === flow.id ? 'Deleting…' : 'Delete'}</button></td>
           </tr>
-          {selected === flow.id && <tr><td colSpan={6} className="space-y-1 bg-slate-950/50 p-4 text-sm">
+          {selected === flow.id && <tr><td colSpan={7} className="space-y-1 bg-slate-950/50 p-4 text-sm">
             <h3 className="font-semibold">Flow #{flow.id}</h3>
             <p>{flow.packet_count.toLocaleString()} packets · {flow.byte_count.toLocaleString()} bytes · {flow.duration} seconds</p>
             <p className="text-slate-400">Data source · {sourceName(flow.source)}</p>
@@ -142,10 +185,11 @@ export default function TrafficPage({ search = '', refreshKey, liveCount = null 
   const [protocol, setProtocol] = useState('');
   const [prediction, setPrediction] = useState('');
   const filters = {source, hours, protocol, prediction, search};
+  const [historyVersion, setHistoryVersion] = useState(0);
 
   return <div className="space-y-4">
     <h1 className="text-2xl font-bold">Network traffic</h1>
-    <LiveActivity liveCount={liveCount} />
+    <LiveActivity liveCount={liveCount} historyVersion={historyVersion} />
     <div className="glass-panel flex flex-wrap items-end gap-3 rounded-xl p-4">
       <SourceFilter value={source} onChange={setSource} />
       <TimeFilter value={hours} onChange={setHours} />
@@ -156,6 +200,7 @@ export default function TrafficPage({ search = '', refreshKey, liveCount = null 
         <datalist id="flow-classifications">{classes.map(name => <option key={name} value={name} />)}</datalist>
       </label>
     </div>
-    <FlowResults key={JSON.stringify(filters)} {...filters} refreshKey={`${refreshKey}-${liveCount}`} />
+    <FlowResults key={JSON.stringify(filters)} {...filters} refreshKey={`${refreshKey}-${liveCount}`}
+      onDeleted={() => setHistoryVersion(n => n + 1)} />
   </div>;
 }

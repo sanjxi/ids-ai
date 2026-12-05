@@ -614,7 +614,7 @@ The backend creates or upgrades its SQLite database on startup. The health respo
 
 # ⚛️ Frontend Setup
 
-In the second terminal, install the locked packages on first use, then start Vite. This checkout also stores the API URL in `frontend/.env`.
+In the second terminal, install the locked packages on first use, then start Vite. The API URL must match the backend port. You can also save the URL in an untracked `frontend/.env` for future sessions.
 
 ```powershell
 cd frontend
@@ -628,6 +628,8 @@ npm.cmd run dev -- --host 127.0.0.1 --port 3000 --strictPort
 ---
 
 # 🧠 ML Model Training
+
+The checkout includes the six-feature Random Forest used by the manual form. The 24-feature flow classifier has a separate artifact created by the trainer below. The Models page lists the classifiers available to this installation. A missing or unreadable basic model leaves the recorded flow assessment available.
 
 The API loads an existing model on startup. If the estimator is unavailable during inference, header rules can flag a high-rate TCP SYN burst with no observed acknowledgements. Rule-based detections show the rule as their method.
 
@@ -656,6 +658,8 @@ Use the project's endpoint guide for investigation filters, alert settings, capt
 # 🗄️ Database
 
 The project uses SQLite for development.
+
+Docker Compose persists its database in the `traffic-data` volume. For an existing Compose installation that used `/app/nids.db`, stop the backend and back up that database **before recreating the container**. Restore it to `/app/data/nids.db` in the new volume before starting the upgraded backend. Native Windows installations continue to use the configured SQLite path.
 
 Main tables:
 
@@ -717,6 +721,8 @@ From the project root, run the backend regression suite and build the frontend.
 
 ```powershell
 .\backend\.venv\Scripts\python.exe -m pytest -q tests
+npm.cmd --prefix frontend test
+npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run build
 ```
 

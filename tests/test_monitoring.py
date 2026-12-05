@@ -18,6 +18,20 @@ from app.models.traffic_flow import TrafficFlow
 from app.network import live_capture
 
 
+def test_capture_window_retains_enough_measurements_to_detect_udp_flood(monkeypatch):
+    from app.ml.predictor import predictor
+    from app.network.flow_extractor import FlowExtractor
+    capture = live_capture.HeaderCapture(None, set())
+    header = live_capture.PacketParser.parse_header(Ether()/IP()/UDP(sport=41000, dport=53))
+    monkeypatch.setattr(live_capture.PacketParser, "parse_header", lambda h: h)
+    for i in range(3000):
+        capture._on_packet({**header, "timestamp": 100 + i / 1000})
+    headers, dropped = capture.drain()
+    assert dropped == 0
+    flow, = FlowExtractor.extract_flows(headers)
+    assert predictor.classify({**flow, "protocol": flow["protocol_num"]}).prediction == "UDP Flood"
+
+
 async def session(query, stop_on="TRAFFIC_FLOW", origin="http://127.0.0.1:3000"):
     queue = asyncio.Queue()
     await queue.put({"type": "websocket.connect"})
