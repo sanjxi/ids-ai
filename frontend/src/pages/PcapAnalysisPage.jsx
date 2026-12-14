@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { analyzePcapFile } from '../services/api';
 import SeverityBadge from '../components/SeverityBadge';
-import { confidenceText, detectorName, endpoint, errorMessage, formatTime } from '../components/investigation';
+import { classificationText, confidenceText, detectorName, endpoint, errorMessage, formatTime } from '../components/investigation';
 
 const pageSize = 25;
 
@@ -62,7 +62,7 @@ function CaptureReport({ report }) {
             const index = start + i;
             return <Fragment key={index}><tr className="border-b border-slate-800 align-top">
               <td className="p-3"><button aria-expanded={selected === index} onClick={() => setSelected(selected === index ? null : index)}
-                className="rounded text-left font-medium text-indigo-300 underline underline-offset-4">{flow.prediction}</button></td>
+                className="rounded text-left font-medium text-indigo-300 underline underline-offset-4">{classificationText(flow)}</button></td>
               <td className="p-3">{formatTime(flow.timestamp)}</td>
               <td className="p-3 font-mono">{endpoint(flow.source_ip, flow.source_port)}<br />→ {endpoint(flow.destination_ip, flow.destination_port)} {flow.protocol}</td>
               <td className="p-3"><SeverityBadge severity={flow.severity} /></td>

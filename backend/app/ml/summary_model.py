@@ -2,7 +2,7 @@ from functools import lru_cache
 import logging
 import math
 
-import joblib
+from app.ml.artifacts import ARTIFACT_ERRORS, load_verified
 import pandas as pd
 
 from app.config import settings
@@ -11,10 +11,11 @@ from app.config import settings
 @lru_cache(maxsize=1)
 def load_summary_model():
     path = settings.MODEL_DIR / "summary_model.joblib"
-    if not path.is_file():
+    manifest = settings.MODEL_DIR / "model_metrics.json"
+    if not manifest.is_file():
         return None
     try:
-        artifact = joblib.load(path)
+        artifact = load_verified(path, manifest, "summary_model_sha256")
         fields = artifact["fields"]
         estimator = artifact["model"]
         metrics = artifact["evaluation"]
@@ -26,7 +27,7 @@ def load_summary_model():
                 or metrics["test_rows"] < 1 or not metrics["dataset"]):
             raise ValueError("Incomplete summary model")
         return artifact
-    except Exception:
+    except ARTIFACT_ERRORS:
         logging.getLogger(__name__).exception("Unable to load summary model %s", path)
         return None
 

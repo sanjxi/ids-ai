@@ -1,13 +1,16 @@
 """Train the classifier used by the basic manual form. Run from the project root."""
 import argparse
+import sys
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
-from tempfile import NamedTemporaryFile
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from backend.app.model_store import publish_model
 
 FIELDS = ["flow_duration", "fwd_pkts_count", "bwd_pkts_count", "total_bytes", "destination_port", "protocol"]
 ARTIFACT = Path(__file__).resolve().parents[2] / "backend/models/summary_model.joblib"
@@ -66,13 +69,8 @@ def train(dataset=None):
                       recall=float(recall_score(test_y, predicted, average="macro", zero_division=0)),
                       confusion_matrix=confusion_matrix(test_y, predicted, labels=model.classes_).tolist(),
                       test_rows=len(test_y), dataset=Path(dataset).name if dataset else "Synthetic flow profiles")
-    with NamedTemporaryFile(dir=ARTIFACT.parent, delete=False) as handle:
-        tmp = Path(handle.name)
-    try:
-        joblib.dump(dict(model=model, fields=FIELDS, evaluation=evaluation), tmp)
-        tmp.replace(ARTIFACT)
-    finally:
-        tmp.unlink(missing_ok=True)
+    publish_model(dict(model=model, fields=FIELDS, evaluation=evaluation),
+                  ARTIFACT, "summary_model_sha256", {})
     print(evaluation)
 
 

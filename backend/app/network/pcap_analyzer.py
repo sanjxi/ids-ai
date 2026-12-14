@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,7 +22,7 @@ class PCAPAnalyzer:
         reason = None
         if source == "manual":
             model_fields = predictor.get_metadata().get("feature_names") or settings.FEATURE_NAMES
-            if (not predictor.is_loaded or not set(model_fields).issubset(features)
+            if (not predictor.is_loaded or not set(model_fields).issubset(predictor.model_inputs(features))
                     or features.get("failed_sign_ins", 0) >= 5):
                 result, reason = assess_manual_summary(db, features)
         if reason is None:
@@ -29,14 +30,19 @@ class PCAPAnalyzer:
         evidence = NIDSExplainer.generate_explanation(result.prediction, result.confidence, features, result.detection_method)
         if reason:
             evidence.append(reason)
+        context = flow.get("capture_context")
+        if (context and result.detection_method == "model"
+                and predictor.get_metadata().get("feature_contract") == "cic-payload-v2"):
+            evidence.append(f"ML used {context['flow_duration']:.3f} s of TCP history across capture updates.")
         endpoints = {key: flow[key] for key in
                      ("source_ip", "destination_ip", "source_port", "destination_port", "protocol")}
         counts = {
             "duration": flow["flow_duration"],
             "packet_count": flow["fwd_pkts_count"] + flow["bwd_pkts_count"], "byte_count": flow["total_bytes"]
         }
+        model_status = {"model_loaded": result.model_loaded, "degraded": result.degraded}
         stored_flow = FlowService.create_flow(
-            db, **endpoints, **counts, prediction=result.prediction, threat_score=result.threat_score,
+            db, **endpoints, **counts, **model_status, prediction=result.prediction, threat_score=result.threat_score,
             source=source, timestamp=timestamp, commit=False
         )
         alert_generated = should_alert(db, result.prediction, result.threat_score)
@@ -44,7 +50,7 @@ class PCAPAnalyzer:
             stored_flow.capture_features = {key: features[key] for key in settings.FEATURE_NAMES}
         if alert_generated:
             AlertService.create_alert(
-                db, **endpoints, attack_type=result.prediction, confidence=result.confidence,
+                db, **endpoints, **model_status, attack_type=result.prediction, confidence=result.confidence,
                 threat_score=result.threat_score, severity=result.severity,
                 source=source, timestamp=timestamp, detection_method=result.detection_method,
                 model_used=result.model_used, evidence=evidence, commit=False
@@ -54,6 +60,7 @@ class PCAPAnalyzer:
             "prediction": result.prediction, "confidence": result.confidence,
             "threat_score": result.threat_score, "severity": result.severity, "explanation": evidence,
             "detection_method": result.detection_method, "model_used": result.model_used,
+            **model_status,
             "alert_generated": alert_generated
         }
         if include_importance:
@@ -65,16 +72,17 @@ class PCAPAnalyzer:
         packet_count = 0
         skipped_packets = 0
 
-        def supported_headers():
+        def supported_headers(headers):
             nonlocal packet_count, skipped_packets
-            for header in PacketParser.iter_headers(file_path):
+            for header in headers:
                 packet_count += 1
                 if header is None:
                     skipped_packets += 1
                 else:
                     yield header
 
-        flows = FlowExtractor.extract_flows(supported_headers())
+        with closing(PacketParser.iter_headers(file_path)) as headers:
+            flows = FlowExtractor.extract_flows(supported_headers(headers))
         report = {
             "filename": original_filename, "file_size_bytes": Path(file_path).stat().st_size,
             "processed_at": datetime.now(timezone.utc).isoformat(), "source": "pcap",

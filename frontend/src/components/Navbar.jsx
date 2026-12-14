@@ -8,7 +8,7 @@ export default function Navbar({
 }) {
   const [showOptions, setShowOptions] = useState(false);
   const isHealthy = health?.status === 'online';
-  const activeModel = health?.model_loaded ? health.active_model : 'Rule engine';
+  const activeModel = health?.model_loaded ? (health.degraded ? 'Model degraded' : health.active_model) : 'Rule engine';
   const stopLabel = monitoringMode === 'demo' ? 'Stop demo' : 'Stop capture';
   const buttonLabel = monitoringPending ? 'Cancel connection' : isMonitoring ? stopLabel : 'Start monitoring';
 

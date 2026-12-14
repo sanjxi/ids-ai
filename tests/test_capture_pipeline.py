@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException, UploadFile
 from pydantic import ValidationError
-from scapy.all import ARP, Ether, IP, IPv6, PcapNgWriter, UDP, wrpcap
+from scapy.all import ARP, Ether, IP, IPv6, PcapNgWriter, TCP, UDP, wrpcap
 from scapy.layers.inet6 import IPv6ExtHdrDestOpt
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -66,7 +66,7 @@ def test_capture_protocols_and_observation_times(db, tmp_path, monkeypatch, suff
     flows = db.query(TrafficFlow).order_by(TrafficFlow.id).all()
     assert [(f.packet_count, f.duration, f.source) for f in flows] == [(2, 1, "pcap"), (1, 0, "pcap")]
     assert flows[0].timestamp == datetime.fromtimestamp(1001, timezone.utc).replace(tzinfo=None)
-    assert flows[1].source_ip == "2001:db8::1" and flows[1].destination_port == 9
+    assert flows[1].source_ip == "2001:db8::2" and flows[1].destination_port == 7
     assert report["flows"][1]["detection_method"] == "heuristic"
 
 
@@ -77,6 +77,40 @@ def test_unidirectional_stats_and_idle_split():
         assert flow["fwd_pkts_count"] == 1 and flow["bwd_pkts_count"] == 0
         assert flow["avg_pkt_size"] == flow["min_pkt_size"] == header["length"]
         assert flow["flow_duration"] == flow["packet_rate"] == flow["bytes_per_sec"] == 0
+
+
+def test_live_tcp_history_preserves_window_counts_and_resets_at_close(db, monkeypatch):
+    from app.network.flow_extractor import LiveFlowHistory
+    from sklearn.dummy import DummyClassifier
+    from app.cic_features import capture_inputs
+
+    def packet(ts, flags, reverse=False):
+        a, b = ("192.0.2.1", 50100), ("192.0.2.2", 80)
+        if reverse:
+            a, b = b, a
+        pkt = IP(src=a[0], dst=b[0])/TCP(sport=a[1], dport=b[1], flags=flags, window=4096)
+        pkt.time = ts
+        return PacketParser.parse_header(pkt)
+
+    history = LiveFlowHistory()
+    first, = FlowExtractor.extract_flows([packet(100, "S")], history=history)
+    last, = FlowExtractor.extract_flows([packet(105, "FA", True)], history=history)
+    assert "capture_context" not in first
+    assert last["capture_context"]["flow_duration"] == 5
+    assert last["flow_duration"] == 0
+    fields = list(capture_inputs(dict(first, protocol=6)))
+    model = DummyClassifier(strategy="constant", constant=0).fit([[0] * len(fields)], [0])
+    monkeypatch.setattr(predictor, "_model_data", {
+        "feature_contract": "cic-payload-v2", "feature_names": fields,
+        "model": model, "idx_to_label": {0: "BENIGN"}})
+    assert predictor.model_inputs(last)["flow_duration"] == 5
+    events = [PCAPAnalyzer.record_flow(db, flow, "live") for flow in (first, last)]
+    db.commit()
+    assert [event["detection_method"] for event in events] == ["model", "model"]
+    assert sum(row.packet_count for row in db.query(TrafficFlow)) == 2
+    for timestamp, flags in [(106, "A"), (107, "S"), (129, "A")]:
+        fresh, = FlowExtractor.extract_flows([packet(timestamp, flags)], history=history)
+        assert "capture_context" not in fresh
 
 
 def test_live_activity_and_training_export(db):
@@ -147,7 +181,7 @@ def test_multiflow_write_is_atomic(db, tmp_path, monkeypatch):
     original = PCAPAnalyzer.record_flow
 
     def fail_second(db, flow, source):
-        if flow["source_ip"] == "2001:db8::1":
+        if flow["protocol_num"] == 17 and flow["destination_port"] == 7:
             raise RuntimeError("Injected write failure")
         return original(db, flow, source)
 
@@ -165,6 +199,8 @@ def test_manual_rule_match_policy_and_provenance(db, monkeypatch):
     assert event["prediction"] == "SYN burst" and event["source"] == "manual"
     assert event["feature_importance"] == [] and event["confidence"] == 0
     alert = db.query(Alert).one()
+    assert alert.to_dict()["degraded"] is True and not alert.model_loaded
+    assert db.query(TrafficFlow).one().to_dict()["degraded"] is True
     assert (alert.source, alert.detection_method, alert.model_used) == ("manual", "heuristic", "Header rules")
     assert any("32 SYN" in line for line in alert.evidence)
     assert db.query(Prediction).one().model_name == "Header rules"
@@ -187,6 +223,46 @@ def test_full_flow_flood_uses_measured_protocol(protocol, label):
     result = predictor.classify(dict(protocol=protocol, fwd_pkts_count=6000, bwd_pkts_count=3,
                                      packet_rate=3000, flow_duration=2))
     assert (result.prediction, result.detection_method) == (label, "heuristic")
+
+
+def test_pcap_syn_burst_raises_alert_with_loaded_model(db, tmp_path, monkeypatch):
+    class BenignModel:
+        def predict(self, frame):
+            return ["BENIGN"]
+
+    monkeypatch.setattr(predictor, "_model_data", {"model": BenignModel()})
+    frames = []
+    link = Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02")
+    network = IP(src="192.0.2.1", dst="198.51.100.2")
+    for port, flags, count in [(50001, "S", 64), (50002, "PA", 1200)]:
+        template = link / network / TCP(sport=port, dport=443, flags=flags)
+        if flags == "PA":
+            template = template / (b"x" * 1024)
+        for i in range(count):
+            packet = template.copy()
+            packet.time = 1000 + i * .0005
+            frames.append(packet)
+    path = tmp_path / "tcp-flows.pcap"
+    wrpcap(str(path), sorted(frames, key=lambda p: p.time))
+    report = PCAPAnalyzer.process_file(db, path, path.name)
+    burst, transfer = report["flows"]
+    assert (burst["prediction"], burst["detection_method"], burst["model_loaded"]) == ("SYN burst", "heuristic", True)
+    assert burst["alert_generated"] and burst["severity"] in {"High", "Critical"}
+    alert = db.query(Alert).one()
+    assert alert.attack_type == "SYN burst" and alert.source_port == 50001
+    assert any("64 SYN, 0 ACK" in line for line in alert.evidence)
+    assert (transfer["prediction"], transfer["detection_method"], transfer["alert_generated"]) == ("BENIGN", "model", False)
+    assert transfer["byte_count"] > 1_000_000
+
+
+def test_missing_ack_measurement_does_not_trigger_syn_burst(monkeypatch):
+    monkeypatch.setattr(predictor, "_model_data", None)
+    features = dict(protocol=6, fwd_pkts_count=64, bwd_pkts_count=0, packet_rate=1000,
+                    flow_duration=.064, syn_flag_cnt=64)
+    assert predictor.classify(features).prediction == "BENIGN"
+    # A fast one-way capture of acknowledged TCP data also takes the benign fallback.
+    features.update(fwd_pkts_count=2000, syn_flag_cnt=1, ack_flag_cnt=1999)
+    assert predictor.classify(features).prediction == "BENIGN"
 
 
 def test_history_delete_preserves_alerts_and_other_flows(db):
@@ -287,3 +363,29 @@ def test_model_class_order_scaler_and_failed_inference(monkeypatch):
     monkeypatch.delitem(predictor._model_data, "scaler")
     result = predictor.classify({"protocol": 17})
     assert (result.detection_method, result.model_used) == ("heuristic", "Header rules")
+
+
+@pytest.mark.parametrize("limit", ["packets", "flows"])
+def test_pcap_limit_preserves_existing_history(db, tmp_path, monkeypatch, limit):
+    from app.api.health import get_health
+
+    monkeypatch.setattr(predictor, "_model_data", None)
+    req = PredictionRequest(flow_duration=1, fwd_pkts_count=2, bwd_pkts_count=1, total_bytes=180)
+    prior = predict_single_flow(req, db)
+    assert prior["degraded"] and not prior["model_loaded"]
+    assert get_health(db)["degraded"]
+    existing = db.query(TrafficFlow).one().id
+    path = tmp_path / "input.pcap"
+    wrpcap(str(path), packets())
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    monkeypatch.setattr(settings, "UPLOAD_DIR", uploads)
+    if limit == "packets":
+        monkeypatch.setattr(PacketParser, "MAX_PACKETS", 2)
+    else:
+        monkeypatch.setattr(FlowExtractor, "MAX_FLOWS", 1)
+    with pytest.raises(HTTPException) as exc:
+        analyze_pcap_file(UploadFile(file=io.BytesIO(path.read_bytes()), filename=path.name), db)
+    assert exc.value.status_code == 400 and "limit" in exc.value.detail
+    assert db.query(TrafficFlow).one().id == existing
+    assert db.query(Alert).count() == 0 and list(uploads.iterdir()) == []

@@ -6,9 +6,11 @@ from app.services.alert_policy import AlertPolicy
 def initialize_schema(engine):
     # Preserve older records without guessing where their traffic came from.
     upgrades = {
-        "traffic_flows": {"source": "VARCHAR(16) NOT NULL DEFAULT 'legacy'", "capture_features": "JSON"},
+        "traffic_flows": {"source": "VARCHAR(16) NOT NULL DEFAULT 'legacy'", "capture_features": "JSON",
+                          "model_loaded": "BOOLEAN", "degraded": "BOOLEAN"},
         "alerts": {
             "source": "VARCHAR(16) NOT NULL DEFAULT 'legacy'",
+            "model_loaded": "BOOLEAN", "degraded": "BOOLEAN",
             "detection_method": "VARCHAR(20)",
             "model_used": "VARCHAR(100)",
             "evidence": "JSON",

@@ -33,7 +33,9 @@ ENV/
 
 # ML Models & Data
 backend/models/*.joblib
+backend/models/versions/
 !backend/models/summary_model.joblib
+!backend/models/nids_model.joblib
 ml/saved_models/*.joblib
 backend/datasets/*
 !backend/datasets/.gitkeep

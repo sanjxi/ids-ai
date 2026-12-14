@@ -36,7 +36,7 @@ def test_ml_predictor_inference():
         "protocol": 6
     }
     pred, conf, score, sev, importances = predictor.predict_flow(feats)
-    assert pred in ["BENIGN", "DoS", "DDoS", "Port Scan", "Brute Force", "Botnet"]
+    assert pred in (predictor.get_metadata().get("labels") or ["BENIGN", "SYN burst", "DoS"])
     assert 0.0 <= conf <= 1.0
     assert 0.0 <= score <= 100.0
     assert sev in ["Normal", "Low", "Medium", "High", "Critical"]

@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from app.ml.predictor import Detection, flood_pattern
+from app.ml.predictor import Detection, flood_pattern, predictor
 from app.models.traffic_flow import TrafficFlow
 from app.services.risk_engine import RiskEngine
 
@@ -10,7 +10,6 @@ def assess_manual_summary(db, features):
     f = features
     proto, port = f["protocol"], f["destination_port"]
     forward, reverse = f["fwd_pkts_count"], f["bwd_pkts_count"]
-    rate = f.get("packet_rate", 0)
     source, target = f["source_ip"], f["destination_ip"]
     known_pair = "Unknown" not in (source, target)
     now = datetime.fromtimestamp(f["start_time"], timezone.utc)
@@ -26,7 +25,9 @@ def assess_manual_summary(db, features):
     elif flood := flood_pattern(f):
         label = flood
         reason = "High packet rate and predominantly forward traffic match the flood screening rule."
-        if proto == 6 and known_pair:
+        if flood == "SYN burst":
+            reason = "Most packets carried SYN and no ACK was observed in this high-rate, predominantly forward flow."
+        elif flood == "DoS" and known_pair:
             other = recent.filter(
                 TrafficFlow.protocol == "TCP", TrafficFlow.destination_port == port,
                 TrafficFlow.source_ip.notin_([source, "Unknown"]),
@@ -39,9 +40,6 @@ def assess_manual_summary(db, features):
                 reason += " A flood-like manual entry from a different source targeted this service within five minutes of submission."
             else:
                 reason += " Only one source is evidenced for this service in the current manual-input window."
-    elif proto == 6 and rate > 300 and f.get("syn_flag_cnt", 0) > 20 and f.get("ack_flag_cnt") == 0:
-        label = "SYN burst"
-        reason = "Repeated SYNs, high packet rate and zero recorded ACKs match the SYN burst rule."
     elif proto == 6 and forward + reverse <= 5 and f["flow_duration"] <= 1:
         reason = "One short TCP exchange can be a port probe or a normal connection. Look for the same source probing different ports."
         if known_pair:
@@ -55,5 +53,5 @@ def assess_manual_summary(db, features):
                 reason = "Short TCP exchanges from this source reached at least three ports on this destination within five minutes of manual submission."
     elif proto == 6 and port in (21, 22, 3389) and forward > reverse:
         reason = "Traffic to a login service can include repeated authentication attempts. Enter the observed failed sign-ins from authentication logs to assess brute force."
-    score, severity = RiskEngine.calculate_threat_score(label, 0.0, f)
-    return Detection(label, 0.0, score, severity, "heuristic", "Header rules", []), reason
+    score, severity = RiskEngine.calculate_threat_score(label, 0.0, f, detection_method="heuristic")
+    return Detection(label, 0.0, score, severity, "heuristic", "Header rules", [], predictor.is_loaded, predictor.degraded), reason

@@ -17,6 +17,8 @@ class PcapFlowItem(BaseModel):
     severity: str
     explanation: list[str]
     source: str
+    model_loaded: bool
+    degraded: bool
     detection_method: str
     model_used: str
     alert_generated: bool

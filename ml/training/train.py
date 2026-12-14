@@ -1,23 +1,29 @@
 import os
 import argparse
 import json
-import joblib
+import sys
 import numpy as np
 import pandas as pd
 from pathlib import Path
 from datetime import datetime, timezone
 
 from sklearn.preprocessing import StandardScaler
+from sklearn.utils.class_weight import compute_sample_weight
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from xgboost import XGBClassifier
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
-    confusion_matrix, roc_auc_score
+    confusion_matrix, roc_auc_score, precision_recall_fscore_support
 )
 
 # Project paths
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+if not __package__:  # Support python ml/training/train.py as well as python -m.
+    sys.path.insert(0, str(BASE_DIR))
+from backend.app.cic_features import capture_inputs, capture_quality, cic_inputs
+from backend.app.model_store import publish_model
+
 BACKEND_MODEL_DIR = BASE_DIR / "backend" / "models"
 SAVED_MODEL_DIR = BASE_DIR / "ml" / "saved_models"
 
@@ -39,114 +45,66 @@ FEATURE_COLUMNS = [
     "destination_port", "protocol", "flow_iat_mean", "flow_iat_std"
 ]
 
-def generate_synthetic_dataset(num_samples: int = 5000) -> pd.DataFrame:
-    """Generates synthetic dataset following CIC-IDS2017 distribution for initialization."""
-    np.random.seed(42)
+# Median duration, forward packets, reverse/forward ratio, payload scale,
+# ACK probability and typical service ports. All profiles share sampling laws.
+SYNTHETIC_PROFILES = {
+    "BENIGN": (8, 48, .85, 530, .85, [443, 80, 53]),
+    "DoS": (.8, 380, .04, 95, .17, [80, 443]),
+    "DDoS": (.5, 650, .025, 75, .10, [443, 80]),
+    "Port Scan": (.15, 3, .20, 65, .16, []),
+    "Brute Force": (2, 45, .32, 145, .66, [21, 22, 3389]),
+    "Botnet": (18, 35, .48, 230, .72, [6667, 443, 8080]),
+    "Web Attack": (2, 19, .72, 420, .81, [80, 443, 8080]),
+    "Infiltration": (30, 140, .23, 780, .78, [445, 443, 139]),
+    "Other": (5, 14, .41, 290, .56, [443, 53, 8080]),
+}
+
+
+def generate_synthetic_dataset(num_samples: int = 5000, seed: int = 42) -> pd.DataFrame:
+    """Local demonstration traffic. Packet-length statistics come from sampled packets."""
+    if num_samples < len(ATTACK_CLASSES):
+        raise ValueError("Need at least one flow per class")
+    rng = np.random.default_rng(seed)
+    weights = [.40, .10, .10, .08, .08, .06, .07, .05, .06]
+    labels = np.concatenate([ATTACK_CLASSES, rng.choice(
+        ATTACK_CLASSES, num_samples - len(ATTACK_CLASSES), p=weights)])
+    rng.shuffle(labels)
     records = []
+    for label in labels:
+        duration, count, ratio, size, ack, ports = SYNTHETIC_PROFILES[label]
+        duration *= rng.lognormal(0, .95)
+        forward = int(np.clip(round(count * rng.lognormal(0, 1.15)), 1, 5000))
+        backward = int(min(5000, rng.poisson(forward * ratio * rng.lognormal(0, .6))))
+        n = forward + backward
+        proto = int(rng.choice([6, 17, 1], p=[.88, .10, .02]))
+        service_ports = ports if ports and rng.random() < .78 else [80, 443, 53, 22, rng.integers(1, 65536)]
+        dst = int(rng.choice(service_ports))
+        src = int(rng.integers(1024, 65536))
+        # Draw directional packet populations before measuring their statistics.
+        def lengths(k):
+            scale = size * rng.lognormal(0, .45)
+            return np.clip(rng.lognormal(np.log(scale), rng.uniform(.25, 1.1), k), 40, 1514).astype(int)
 
-    for _ in range(num_samples):
-        # 60% BENIGN, 40% Attacks
-        attack_roll = np.random.rand()
-        if attack_roll < 0.60:
-            label = "BENIGN"
-            duration = np.random.exponential(1.5)
-            fwd_pkts = np.random.randint(1, 20)
-            bwd_pkts = np.random.randint(1, 20)
-            pkt_size_avg = np.random.uniform(60, 500)
-            syn_cnt = np.random.choice([0, 1], p=[0.7, 0.3])
-            ack_cnt = np.random.choice([1, 2], p=[0.2, 0.8])
-            rst_cnt = 0
-            dest_port = int(np.random.choice([80, 443, 53, 22, np.random.randint(1024, 65535)]))
-            proto = int(np.random.choice([6, 17], p=[0.8, 0.2]))
-        elif attack_roll < 0.72:
-            label = "DoS"
-            duration = np.random.uniform(0.1, 10.0)
-            fwd_pkts = np.random.randint(50, 500)
-            bwd_pkts = np.random.randint(0, 10)
-            pkt_size_avg = np.random.uniform(40, 120)
-            syn_cnt = np.random.randint(10, 100)
-            ack_cnt = 0
-            rst_cnt = np.random.randint(0, 5)
-            dest_port = int(np.random.choice([80, 443, 8080]))
-            proto = 6
-        elif attack_roll < 0.82:
-            label = "DDoS"
-            duration = np.random.uniform(0.05, 5.0)
-            fwd_pkts = np.random.randint(100, 1000)
-            bwd_pkts = np.random.randint(0, 5)
-            pkt_size_avg = np.random.uniform(30, 80)
-            syn_cnt = np.random.randint(50, 200)
-            ack_cnt = 0
-            rst_cnt = np.random.randint(0, 10)
-            dest_port = int(np.random.choice([80, 443]))
-            proto = 6
-        elif attack_roll < 0.90:
-            label = "Port Scan"
-            duration = np.random.uniform(0.001, 0.5)
-            fwd_pkts = np.random.randint(1, 3)
-            bwd_pkts = np.random.randint(0, 1)
-            pkt_size_avg = np.random.uniform(40, 64)
-            syn_cnt = 1
-            ack_cnt = 0
-            rst_cnt = np.random.choice([0, 1])
-            dest_port = int(np.random.randint(1, 1024))
-            proto = 6
-        elif attack_roll < 0.96:
-            label = "Brute Force"
-            duration = np.random.uniform(0.1, 2.0)
-            fwd_pkts = np.random.randint(10, 50)
-            bwd_pkts = np.random.randint(10, 50)
-            pkt_size_avg = np.random.uniform(100, 300)
-            syn_cnt = 1
-            ack_cnt = np.random.randint(5, 20)
-            rst_cnt = np.random.randint(0, 2)
-            dest_port = int(np.random.choice([22, 21, 3389, 445]))
-            proto = 6
-        else:
-            label = "Botnet"
-            duration = np.random.uniform(1.0, 30.0)
-            fwd_pkts = np.random.randint(20, 100)
-            bwd_pkts = np.random.randint(20, 100)
-            pkt_size_avg = np.random.uniform(200, 800)
-            syn_cnt = np.random.randint(1, 5)
-            ack_cnt = np.random.randint(10, 50)
-            rst_cnt = np.random.randint(0, 3)
-            dest_port = int(np.random.choice([6667, 8080, 443]))
-            proto = 6
+        fwd, bwd = lengths(forward), lengths(backward)
+        packets = np.concatenate([fwd, bwd])
+        byte_count = int(packets.sum())
+        syn_p = .28 if label in {"Port Scan", "DoS", "DDoS"} else .018
+        flags = [rng.binomial(n, p) if proto == 6 else 0 for p in
+                 (syn_p, rng.beta(ack * 12, (1 - ack) * 12), .015, .01, .13)]
+        iat = duration / (n - 1) if n > 1 else 0.0
+        records.append([duration if n > 1 else 0, forward, backward, byte_count,
+                        n / duration if n > 1 else 0, byte_count / duration if n > 1 else 0,
+                        packets.mean(), packets.min(), packets.max(), packets.std(),
+                        fwd.mean(), fwd.std(), bwd.mean() if backward else 0,
+                        bwd.std() if backward else 0, *flags, src if proto != 1 else 0,
+                        dst if proto != 1 else 0, proto, iat, iat * rng.uniform(.2, 1.7) if n > 2 else 0, label])
+    frame = pd.DataFrame(records, columns=[*FEATURE_COLUMNS, "label"])
+    # Preserve one clean representative of each class for small sample requests.
+    eligible = frame.index[frame.label.duplicated()]
+    for idx in rng.choice(eligible, min(round(.02 * num_samples), len(eligible)), replace=False):
+        frame.at[idx, "label"] = rng.choice([c for c in ATTACK_CLASSES if c != frame.at[idx, "label"]])
+    return frame
 
-        total_bytes = int((fwd_pkts + bwd_pkts) * pkt_size_avg)
-        pkt_rate = float((fwd_pkts + bwd_pkts) / max(0.001, duration))
-        bytes_sec = float(total_bytes / max(0.001, duration))
-
-        records.append({
-            "flow_duration": duration,
-            "fwd_pkts_count": fwd_pkts,
-            "bwd_pkts_count": bwd_pkts,
-            "total_bytes": total_bytes,
-            "packet_rate": pkt_rate,
-            "bytes_per_sec": bytes_sec,
-            "avg_pkt_size": pkt_size_avg,
-            "min_pkt_size": float(max(20, pkt_size_avg * 0.5)),
-            "max_pkt_size": float(pkt_size_avg * 1.5),
-            "std_pkt_size": float(pkt_size_avg * 0.2),
-            "fwd_pkt_len_mean": float(pkt_size_avg),
-            "fwd_pkt_len_std": float(pkt_size_avg * 0.15),
-            "bwd_pkt_len_mean": float(pkt_size_avg * 0.9),
-            "bwd_pkt_len_std": float(pkt_size_avg * 0.1),
-            "syn_flag_cnt": syn_cnt,
-            "ack_flag_cnt": ack_cnt,
-            "fin_flag_cnt": int(np.random.choice([0, 1], p=[0.8, 0.2])),
-            "rst_flag_cnt": rst_cnt,
-            "psh_flag_cnt": int(np.random.choice([0, 1], p=[0.7, 0.3])),
-            "source_port": int(np.random.randint(1024, 65535)),
-            "destination_port": dest_port,
-            "protocol": proto,
-            "flow_iat_mean": float(duration / max(1, fwd_pkts + bwd_pkts)),
-            "flow_iat_std": float(duration * 0.1),
-            "label": label
-        })
-
-    return pd.DataFrame(records)
 
 def stratified_partitions(y, seed):
     """Keep every observed class in each partition, including small classes."""
@@ -163,11 +121,14 @@ def stratified_partitions(y, seed):
     return tuple(rng.permutation(part) for part in (train, validation, test))
 
 
-def evaluate_model(model, features, truth):
+def evaluate_model(model, features, truth, label_order):
     predictions = model.predict(features)
     classes = model.classes_
+    indices = np.arange(len(label_order))
+    precision, recall, f1, support = precision_recall_fscore_support(
+        truth, predictions, labels=indices, zero_division=0)
     auc = None
-    if hasattr(model, "predict_proba") and len(np.unique(truth)) == len(classes):
+    if hasattr(model, "predict_proba") and np.array_equal(np.unique(truth), classes):
         probabilities = model.predict_proba(features)
         if len(classes) == 2:
             auc = float(roc_auc_score(truth == classes[1], probabilities[:, 1]))
@@ -178,72 +139,164 @@ def evaluate_model(model, features, truth):
         "precision": float(precision_score(truth, predictions, average="weighted", zero_division=0)),
         "recall": float(recall_score(truth, predictions, average="weighted", zero_division=0)),
         "f1_score": float(f1_score(truth, predictions, average="weighted", zero_division=0)),
+        "macro_f1": float(f1_score(truth, predictions, average="macro", zero_division=0)),
+        "macro_f1_supported": float(f1[support > 0].mean()),
+        "label_order": label_order,
+        "per_class": {label: {"precision": float(precision[i]), "recall": float(recall[i]),
+                              "f1": float(f1[i]), "support": int(support[i])}
+                      for i, label in enumerate(label_order)},
         "roc_auc": auc,
-        "confusion_matrix": confusion_matrix(truth, predictions, labels=classes).tolist(),
+        "confusion_matrix": confusion_matrix(truth, predictions, labels=indices).tolist(),
     }
 
 
-def train_and_evaluate(dataset_path: str = None):
+def class_quality(truth, predictions, labels, min_support=20, recall_floor=.20):
+    """Record missing coverage separately from measured regression failures."""
+    _, recall, _, support = precision_recall_fscore_support(
+        truth, predictions, labels=labels, zero_division=0)
+    return {
+        "min_support": min_support,
+        "recall_floor": recall_floor,
+        "under_supported": [str(label) for label, count in zip(labels, support) if count < min_support],
+        "failed": [str(label) for label, count, r in zip(labels, support, recall)
+                   if count >= min_support and r < recall_floor],
+    }
+
+
+def training_inputs(frame):
+    # Recognize previously prepared CSVs as well as explicitly versioned exports.
+    cic = "split_method" in frame and frame.split_method.str.startswith(
+        "CIC-IDS2017 grouped by ", na=False).all()
+    if "feature_contract" in frame and set(frame.feature_contract) == {"cic-payload-v2"}:
+        return pd.DataFrame(capture_inputs(frame), index=frame.index), "cic-payload-v2"
+    if "feature_contract" in frame:
+        if set(frame.feature_contract) != {"cic-payload-v1"}:
+            raise ValueError("Unsupported or mixed feature contract")
+        cic = True
+    if cic:
+        # These CIC fields measure transport payload. Capture wire-byte totals
+        # and CIC's historical TCP flag columns have different semantics.
+        raw = frame[FEATURE_COLUMNS].apply(pd.to_numeric, errors="raise")
+        inputs = cic_inputs(raw.assign(payload_bytes=raw.total_bytes, max_payload_bytes=raw.max_pkt_size))
+        return pd.DataFrame(inputs, index=frame.index), "cic-payload-v1"
+    return frame[FEATURE_COLUMNS].apply(pd.to_numeric, errors="raise"), "wire-v1"
+
+
+def train_and_evaluate(dataset_path: str = None, report_path: Path = None):
     print("=" * 60)
     print("AI-NIDS Model Training & Evaluation Pipeline")
     print("=" * 60)
 
+    if report_path is not None:
+        report_path = Path(report_path)
+        if report_path.suffix.lower() != ".json" or report_path.resolve() == (BACKEND_MODEL_DIR / "model_metrics.json").resolve():
+            raise ValueError("Choose a separate JSON file for the evaluation report")
     if dataset_path:
         print(f"Loading dataset from: {dataset_path}")
         df = pd.read_csv(dataset_path)
     else:
-        print("No external dataset provided. Generating synthetic CIC-IDS2017 dataset...")
+        print("No external dataset provided. Generating synthetic demonstration flows...")
         df = generate_synthetic_dataset(num_samples=6000)
 
     print(f"Dataset Loaded. Total Records: {len(df)}")
     print("Class Distribution:")
     print(df["label"].value_counts())
 
-    X = df[FEATURE_COLUMNS].apply(pd.to_numeric, errors="raise")
+    X, contract = training_inputs(df)
     if not np.isfinite(X.to_numpy(dtype=float)).all():
         raise ValueError("Every input feature must be finite.")
     y = df["label"].astype("string").str.strip()
     if y.isna().any() or (y == "").any() or y.nunique() < 2:
         raise ValueError("Training needs at least two classes and a nonempty label for each row.")
 
-    # Label encoding
-    labels = sorted(list(y.unique()))
-    label_to_idx = {lbl: idx for idx, lbl in enumerate(labels)}
-    idx_to_label = {idx: lbl for idx, lbl in enumerate(labels)}
-    y_encoded = y.map(label_to_idx)
-
     seed = 42
-    train, validation, test = stratified_partitions(y, seed)
+    split_method = "Stratified random rows within each class"
+    if contract == "cic-payload-v2" and "split" not in df:
+        raise ValueError("Capture training requires prepared train, validation and test partitions")
+    if "split" in df:
+        names = ("train", "validation", "test")
+        if set(df.split.dropna()) != set(names) or df.split.isna().any():
+            raise ValueError("Prepared data needs train, validation and test partitions")
+        train, validation, test = [np.flatnonzero(df.split == name) for name in names]
+        split_method = "Provided partitions"
+        if "split_method" in df and df.split_method.nunique() == 1:
+            split_method = str(df.split_method.iloc[0])
+    else:
+        train, validation, test = stratified_partitions(y, seed)
+    labels = sorted(y.iloc[train].unique())
+    if len(labels) < 2:
+        raise ValueError("Training partition must contain at least two classes")
+    # Held-out-only classes count as misses and never enter the fitted label vocabulary.
+    label_order = labels + sorted(set(y.unique()) - set(labels))
+    label_to_idx = {label: i for i, label in enumerate(labels)}
+    idx_to_label = dict(enumerate(labels))
+    y_encoded = y.map({label: i for i, label in enumerate(label_order)})
     scaler = StandardScaler().fit(X.iloc[train])
     models = {
-        "Random Forest": RandomForestClassifier(n_estimators=100, max_depth=15, random_state=seed),
+        "Random Forest": RandomForestClassifier(n_estimators=100, max_depth=15, n_jobs=4, random_state=seed),
         "XGBoost": XGBClassifier(n_estimators=100, max_depth=6, learning_rate=0.1,
-                                 random_state=seed, eval_metric="logloss" if len(labels) == 2 else "mlogloss"),
+                                 n_jobs=4, random_state=seed, eval_metric="logloss" if len(labels) == 2 else "mlogloss"),
         "Logistic Regression": LogisticRegression(max_iter=1000, random_state=seed),
     }
+    if contract == "cic-payload-v1":
+        models["Class-weighted XGBoost"] = XGBClassifier(**models["XGBoost"].get_params())
+        models["Class-weighted Random Forest"] = RandomForestClassifier(
+            n_estimators=100, max_depth=15, n_jobs=4, random_state=seed)
+    if contract == "cic-payload-v2":
+        # Evaluate on naturally sampled windows. Only training receives extra rare examples.
+        models.pop("Logistic Regression")
+        models["Moderately weighted XGBoost"] = XGBClassifier(
+            n_estimators=160, max_depth=8, learning_rate=.1, n_jobs=4, random_state=seed)
+        models["Moderately weighted Random Forest"] = RandomForestClassifier(
+            n_estimators=100, min_samples_leaf=2, n_jobs=4, random_state=seed)
     validation_scores = {}
     for name, model in models.items():
         print(f"Training {name}...")
         train_x, validation_x = X.iloc[train], X.iloc[validation]
         if name == "Logistic Regression":
             train_x, validation_x = scaler.transform(train_x), scaler.transform(validation_x)
-        model.fit(train_x, y_encoded.iloc[train])
-        metrics = evaluate_model(model, validation_x, y_encoded.iloc[validation])
+        fit_options = {}
+        if name.startswith("Class-weighted"):
+            fit_options["sample_weight"] = compute_sample_weight("balanced", y_encoded.iloc[train])
+        if name.startswith("Moderately weighted"):
+            weights = np.sqrt(compute_sample_weight("balanced", y_encoded.iloc[train]))
+            fit_options["sample_weight"] = weights / weights.mean()
+        model.fit(train_x, y_encoded.iloc[train], **fit_options)
+        metrics = evaluate_model(model, validation_x, y_encoded.iloc[validation], label_order)
         validation_scores[name] = {**metrics, "model_name": name}
-        print(f"[{name}] Validation weighted F1 = {metrics['f1_score']:.4f}")
+        print(f"[{name}] Validation macro-F1 = {metrics['macro_f1']:.4f}")
 
-    best_model_name = max(validation_scores, key=lambda name: validation_scores[name]["f1_score"])
+    def selection_score(name):
+        metrics = validation_scores[name]
+        if contract == "cic-payload-v2":
+            return (metrics["macro_f1"] + metrics["per_class"].get("Web Attack", {}).get("f1", 0)) / 2
+        return metrics["macro_f1"]
+
+    best_model_name = max(validation_scores, key=selection_score)
     best_model = models[best_model_name]
     test_x = X.iloc[test]
     if best_model_name == "Logistic Regression":
         test_x = scaler.transform(test_x)
-    test_metrics = evaluate_model(best_model, test_x, y_encoded.iloc[test])
-    print(f"Selected {best_model_name}. Held-out test weighted F1 = {test_metrics['f1_score']:.4f}")
+    test_metrics = evaluate_model(best_model, test_x, y_encoded.iloc[test], label_order)
+    predicted_labels = [idx_to_label[i] for i in best_model.predict(test_x)]
+    report_labels = ATTACK_CLASSES if contract.startswith("cic-payload-") else label_order
+    test_metrics["class_quality"] = class_quality(y.iloc[test], predicted_labels, report_labels)
+    if contract == "cic-payload-v2":
+        short = df.iloc[test].flow_duration.to_numpy() <= 3
+        short_truth = y.iloc[test][short]
+        short_pred = np.asarray(predicted_labels)[short]
+        precision, recall, _, support = precision_recall_fscore_support(
+            short_truth, short_pred, labels=["Web Attack"], zero_division=0)
+        test_metrics["short_flow_web"] = {"max_seconds": 3, "rows": int(short.sum()),
+                                          "support": int(support[0]), "precision": float(precision[0]),
+                                          "recall": float(recall[0])}
+        test_metrics["capture_quality"] = capture_quality(test_metrics)
+    print(f"Selected {best_model_name}. Held-out test macro-F1 = {test_metrics['macro_f1']:.4f}")
     evaluation = {
-        "split_method": "Stratified random rows within each class",
+        "split_method": split_method,
         "random_seed": seed,
         "row_counts": {"training": len(train), "validation": len(validation), "test": len(test)},
-        "selection_metric": "Validation weighted F1",
+        "selection_metric": ("Mean of validation macro-F1 and Web Attack F1" if contract == "cic-payload-v2" else "Validation macro-F1"),
         "metrics_partition": "test",
         "all_models_partition": "validation",
     }
@@ -253,7 +306,7 @@ def train_and_evaluate(dataset_path: str = None):
     feature_importances = []
     if hasattr(best_model, "feature_importances_"):
         fi_vals = best_model.feature_importances_
-        for feat, val in zip(FEATURE_COLUMNS, fi_vals):
+        for feat, val in zip(X.columns, fi_vals):
             feature_importances.append({"feature": feat, "importance": float(val)})
         feature_importances.sort(key=lambda x: x["importance"], reverse=True)
 
@@ -263,7 +316,8 @@ def train_and_evaluate(dataset_path: str = None):
         "training_dataset": Path(dataset_path).name if dataset_path else "Synthetic demonstration flows",
         "scaler": scaler,
         "model_name": best_model_name,
-        "feature_names": FEATURE_COLUMNS,
+        "feature_names": list(X.columns),
+        "feature_contract": contract,
         "labels": labels,
         "label_to_idx": label_to_idx,
         "idx_to_label": idx_to_label,
@@ -277,28 +331,34 @@ def train_and_evaluate(dataset_path: str = None):
     backend_path = BACKEND_MODEL_DIR / "nids_model.joblib"
     saved_path = SAVED_MODEL_DIR / "nids_model.joblib"
 
-    joblib.dump(model_payload, backend_path)
-    joblib.dump(model_payload, saved_path)
-
+    metadata = {
+        "best_model": best_model_name,
+        "feature_contract": contract,
+        "training_dataset": model_payload["training_dataset"],
+        "labels": labels,
+        "evaluation": evaluation,
+        "metrics": {"model_name": best_model_name, **test_metrics},
+        "all_models": validation_scores,
+        "feature_importances": feature_importances,
+        "trained_at": model_payload["trained_at"],
+    }
+    quality = test_metrics["class_quality"]
+    if report_path:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(metadata, indent=2, allow_nan=False), encoding="utf-8")
+    if contract == "cic-payload-v2" and not test_metrics["capture_quality"]["passed"]:
+        raise ValueError(f"Capture model withheld: {test_metrics['capture_quality']}")
+    if contract == "cic-payload-v1" and (test_metrics["macro_f1"] < .60 or quality["failed"]):
+        raise ValueError(f"CIC model quality gate failed: macro-F1 {test_metrics['macro_f1']:.4f}, "
+                         f"classes below recall floor: {quality['failed']}")
+    publish_model(model_payload, backend_path, "model_sha256", metadata, mirrors=(saved_path,))
     print(f"Model saved successfully to:\n  - {backend_path}\n  - {saved_path}")
-
-    # Also save metrics metadata json (excluding model objects)
-    meta_path = BACKEND_MODEL_DIR / "model_metrics.json"
-    with open(meta_path, "w", encoding="utf-8") as f:
-        json.dump({
-            "best_model": best_model_name,
-            "training_dataset": model_payload["training_dataset"],
-            "labels": labels,
-            "evaluation": evaluation,
-            "metrics": {"model_name": best_model_name, **test_metrics},
-            "all_models": validation_scores,
-            "feature_importances": feature_importances,
-            "trained_at": model_payload["trained_at"],
-        }, f, indent=2, allow_nan=False)
 
     return model_payload
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train on labeled network-flow features.")
     parser.add_argument("--dataset", help="CSV containing the project's 24 numeric features and a label column")
-    train_and_evaluate(parser.parse_args().dataset)
+    parser.add_argument("--report", type=Path, help="Write evaluation results even if publication is rejected")
+    args = parser.parse_args()
+    train_and_evaluate(args.dataset, args.report)

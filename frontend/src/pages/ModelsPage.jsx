@@ -31,7 +31,7 @@ export default function ModelsPage() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-slate-100 tracking-wide">Machine Learning Models Management</h1>
-        <p className="text-xs text-slate-400 mt-1">Evaluated classifier models, validation metrics & dataset benchmarks</p>
+        <p className="text-xs text-slate-400 mt-1">Classifier performance on held-out test flows</p>
       </div>
 
       {/* Active Model Status Card */}
@@ -57,6 +57,8 @@ export default function ModelsPage() {
         </div>
       </div>
 
+      {modelInfo.capture_warning && <p role="status" className="text-sm text-amber-300">{modelInfo.capture_warning}</p>}
+
       {/* Models List */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {models && models.length > 0 ? (
@@ -77,8 +79,8 @@ export default function ModelsPage() {
                   <span className="font-extrabold text-emerald-400 text-base">{Number.isFinite(m.accuracy) ? (m.accuracy * 100).toFixed(2) + '%' : 'Unavailable'}</span>
                 </div>
                 <div className="p-2.5 bg-slate-900/80 rounded border border-slate-800">
-                  <span className="text-slate-500 block">{m.test_rows ? `Macro F1 · ${m.test_rows} test flows` : 'F1 score'}</span>
-                  <span className="font-extrabold text-indigo-400 text-base">{Number.isFinite(m.f1_score) ? (m.f1_score * 100).toFixed(2) + '%' : 'Unavailable'}</span>
+                  <span className="text-slate-500 block">{m.test_rows ? `Macro F1 · ${m.test_rows} test flows` : (Number.isFinite(m.macro_f1) ? 'Macro F1' : 'Weighted F1')}</span>
+                  <span className="font-extrabold text-indigo-400 text-base">{Number.isFinite(m.macro_f1 ?? m.f1_score) ? ((m.macro_f1 ?? m.f1_score) * 100).toFixed(2) + '%' : 'Unavailable'}</span>
                 </div>
                 <div className="p-2.5 bg-slate-900/80 rounded border border-slate-800">
                   <span className="text-slate-500 block">Precision</span>
@@ -89,13 +91,35 @@ export default function ModelsPage() {
                   <span className="font-bold text-slate-200">{Number.isFinite(m.recall) ? (m.recall * 100).toFixed(2) + '%' : 'Unavailable'}</span>
                 </div>
               </div>
-              {m.confusion_matrix?.length === m.labels?.length && m.labels?.length > 0 && <details>
+              {m.capture_quality?.passed && m.short_flow_web && (
+                <section className="space-y-2 text-xs">
+                  <h5 className="font-semibold text-slate-200">Web Attack · held-out flows</h5>
+                  <table className="w-full text-right text-slate-300">
+                    <thead className="text-slate-400"><tr>
+                      <th className="text-left">Duration</th><th>Attacks</th><th>Precision</th><th>Recall</th>
+                    </tr></thead>
+                    <tbody>{[['All', m.per_class['Web Attack']], [`≤ ${m.short_flow_web.max_seconds} s`, m.short_flow_web]].map(([label, score]) => (
+                      <tr key={label}>
+                        <td className="py-1 text-left">{label}</td><td>{score.support}</td>
+                        <td>{(score.precision * 100).toFixed(1)}%</td><td>{(score.recall * 100).toFixed(1)}%</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </section>
+              )}
+              {m.class_quality?.failed?.length > 0 && <p className="text-sm text-amber-300">
+                Below the recall threshold: {m.class_quality.failed.join(', ')}
+              </p>}
+              {m.class_quality?.under_supported?.length > 0 && <p className="text-sm text-slate-300">
+                Fewer than {m.class_quality.min_support} test flows: {m.class_quality.under_supported.join(', ')}
+              </p>}
+              {m.confusion_matrix?.length === m.matrix_labels?.length && m.matrix_labels?.length > 0 && <details>
                 <summary className="cursor-pointer text-sm text-indigo-300">Results by class</summary>
                 <table className="mt-2 w-full text-left text-xs"><thead><tr>
                   <th>Actual class</th><th>Correct / tested</th><th>Missed as</th>
-                </tr></thead><tbody>{m.confusion_matrix.map((row, i) => <tr key={m.labels[i]}>
-                  <td className="py-1">{m.labels[i]}</td><td>{row[i]} / {row.reduce((a,b) => a+b, 0)}</td>
-                  <td>{row.flatMap((n,j) => j !== i && n ? [m.labels[j] + ' (' + n + ')'] : []).join(', ') || '—'}</td>
+                </tr></thead><tbody>{m.confusion_matrix.map((row, i) => <tr key={m.matrix_labels[i]}>
+                  <td className="py-1">{m.matrix_labels[i]}</td><td>{row[i]} / {row.reduce((a,b) => a+b, 0)}</td>
+                  <td>{row.flatMap((n,j) => j !== i && n ? [m.matrix_labels[j] + ' (' + n + ')'] : []).join(', ') || '—'}</td>
                 </tr>)}</tbody></table>
               </details>}
             </div>
@@ -114,10 +138,10 @@ export default function ModelsPage() {
           Model Retraining Command
         </h3>
         <p className="text-xs text-slate-400">
-          From the project root, supply a CSV with the 24 flow features and a label column. Held-out scores describe performance on that dataset.
+          For live capture, prepare the labeled CIC flows with --capture-v2 and --split-by time. Training checks the held-out scores before activating the model.
         </p>
         <div className="p-3 bg-slate-950 rounded-lg border border-slate-800 font-mono text-xs text-emerald-400">
-          python ml/training/train.py --dataset path/to/dataset.csv
+          python -m ml.training.train --dataset backend/datasets/cicids2017-capture.csv
         </div>
       </div>
     </div>

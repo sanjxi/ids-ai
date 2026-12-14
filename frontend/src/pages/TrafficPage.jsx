@@ -2,10 +2,10 @@ import { Fragment, useEffect, useState } from 'react';
 import { API_BASE_URL, deleteTrafficFlow, deleteTrafficHistory, fetchLiveTimeline, fetchTrafficFlows } from '../services/api';
 import { BarChart, Bar, CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts';
 import { SelectFilter, SourceFilter, TimeFilter } from '../components/InvestigationFilters';
-import { endpoint, errorMessage, formatTime, sourceName } from '../components/investigation';
+import { classificationText, endpoint, errorMessage, formatTime, sourceName } from '../components/investigation';
 
 const pageSize = 25;
-const classes = ['BENIGN', 'Brute Force', 'Botnet', 'DoS', 'DDoS', 'Port Scan', 'SYN burst', 'Web Attack', 'Infiltration'];
+const classes = ['BENIGN', 'Brute Force', 'Botnet', 'DoS', 'DDoS', 'Port Scan', 'SYN burst', 'UDP Flood', 'ICMP Flood', 'Web Attack', 'Infiltration', 'Other'];
 const protocols = ['TCP', 'UDP', 'ICMP', 'ICMPv6'];
 
 function LiveActivity({liveCount, historyVersion}) {
@@ -54,7 +54,7 @@ function LiveActivity({liveCount, historyVersion}) {
         <td className="p-2">{formatTime(flow.timestamp)}</td>
         <td className="p-2 font-mono">{endpoint(flow.source_ip, flow.source_port)} → {endpoint(flow.destination_ip, flow.destination_port)}</td>
         <td className="p-2">{flow.protocol}</td><td className="p-2">{flow.packet_count.toLocaleString()}</td>
-        <td className="p-2">{flow.prediction}</td></tr>)}</tbody>
+        <td className="p-2">{classificationText(flow)}</td></tr>)}</tbody>
     </table></div> : <p className="text-sm text-slate-400">No live flows have been recorded yet.</p>)}
     <details><summary className="cursor-pointer text-sm text-indigo-300">Use live flows for ML training</summary>
       <p className="my-2 text-sm text-slate-400">Export up to 5,000 recent live records with retained measurements. Fill the label column using verified evidence and remove unreviewed rows before training. Flow IDs match the table below.</p>
@@ -156,7 +156,7 @@ function FlowResults({ source, hours, protocol, prediction, search, refreshKey, 
         <tbody>{response.items.map(flow => <Fragment key={flow.id}>
           <tr className="border-b border-slate-800 align-top">
             <td className="p-3"><button className="font-semibold text-indigo-300 underline underline-offset-4" aria-expanded={selected === flow.id}
-              onClick={() => setSelected(id => id === flow.id ? null : flow.id)}>{flow.prediction}</button></td>
+              onClick={() => setSelected(id => id === flow.id ? null : flow.id)}>{classificationText(flow)}</button></td>
             <td className="p-3">{formatTime(flow.timestamp)}</td>
             <td className="p-3 font-mono">{endpoint(flow.source_ip, flow.source_port)}<br />→ {endpoint(flow.destination_ip, flow.destination_port)}</td>
             <td className="p-3">{flow.protocol}</td><td className="p-3">{sourceName(flow.source)}</td>

@@ -3,7 +3,7 @@ import ContentDetection from '../components/ContentDetection';
 import { predictFlow } from '../services/api';
 import SeverityBadge from '../components/SeverityBadge';
 import ThreatGauge from '../components/ThreatGauge';
-import { categoryMeaning, confidenceText, detectorName, errorMessage, formatTime } from '../components/investigation';
+import { classificationText, categoryMeaning, confidenceText, detectorName, errorMessage, formatTime } from '../components/investigation';
 
 const mainFields = [
   ['flow_duration', 'Duration (seconds)', 1.25],
@@ -116,7 +116,7 @@ export default function DetectionsPage({ onAnalyzed }) {
           <p className="text-sm text-slate-300">Held-out macro F1 {result.summary_estimate.macro_f1.toFixed(3)} · {result.summary_estimate.test_rows.toLocaleString()} test flows · {result.summary_estimate.dataset}</p>
         </div>}
         <h3 className="font-semibold">Recorded flow assessment</h3>
-        <div className="flex items-center justify-between gap-3"><strong>{result.prediction === 'BENIGN' && result.detection_method === 'heuristic' ? 'No rule matched' : result.prediction}</strong><SeverityBadge severity={result.severity} /></div>
+        <div className="flex items-center justify-between gap-3"><strong>{classificationText(result)}</strong><SeverityBadge severity={result.severity} /></div>
         <p className="text-sm text-slate-300">{result.prediction === 'BENIGN' ? (result.detection_method === 'heuristic' ? 'The supplied measurements did not establish an attack.' : 'The model classified the submitted measurements as benign.') : categoryMeaning(result.prediction)}</p>
         <p className="text-xs text-slate-400">{formatTime(result.timestamp)} · {detectorName(result)} · Model confidence {confidenceText(result)}</p>
         <ThreatGauge score={result.threat_score} severity={result.severity} />

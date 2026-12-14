@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime
+from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime
 from app.database import Base
 from app.services.observation import utc_now, utc_string
 from sqlalchemy import JSON
@@ -19,6 +19,8 @@ class Alert(Base):
     severity = Column(String(20), nullable=False, index=True)  # Normal, Low, Medium, High, Critical
     status = Column(String(30), default="New", index=True)     # New, Investigating, Resolved, False Positive
 
+    model_loaded = Column(Boolean)
+    degraded = Column(Boolean)
     source = Column(String(16), nullable=False, server_default="legacy", index=True)
     detection_method = Column(String(20))
     model_used = Column(String(100))
@@ -29,6 +31,8 @@ class Alert(Base):
             "id": self.id,
             "timestamp": utc_string(self.timestamp),
             "source": self.source,
+            "model_loaded": self.model_loaded,
+            "degraded": self.degraded,
             "detection_method": self.detection_method,
             "model_used": self.model_used,
             "evidence": self.evidence or [],

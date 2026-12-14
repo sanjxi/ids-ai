@@ -21,7 +21,7 @@ class NIDSExplainer:
                 indicators.append("TCP flag counts: " + ", ".join(flags) + ".")
         if detection_method == "heuristic":
             if prediction == "SYN burst":
-                indicators.append("The SYN burst rule matched recurrent SYN flags with no observed ACK.")
+                indicators.append("Most packets in this high-rate, predominantly forward TCP flow carried SYN. No ACK was observed.")
             elif prediction in {"UDP Flood", "ICMP Flood", "DoS"}:
                 indicators.append(f"The {prediction} rule matched the protocol, high packet rate and predominantly forward traffic.")
         else:

@@ -3,7 +3,7 @@
 > An intelligent, machine-learning-based defensive cybersecurity platform for detecting, classifying, analyzing, and visualizing suspicious network activity.
 
 ![AI-NIDS](https://img.shields.io/badge/AI--NIDS-Network%20Security-blue)
-![Python](https://img.shields.io/badge/Python-3.11+-yellow)
+![Python](https://img.shields.io/badge/Python-3.12+-yellow)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-green)
 ![React](https://img.shields.io/badge/React-Frontend-61DAFB)
 ![Machine Learning](https://img.shields.io/badge/Machine%20Learning-Scikit--learn-orange)
@@ -33,6 +33,7 @@
 * [Technology Stack](#-technology-stack)
 * [Project Structure](#-project-structure)
 * [Dataset](#-dataset)
+* [Results](#results)
 * [Installation](#-installation)
 * [Backend Setup](#-backend-setup)
 * [Frontend Setup](#-frontend-setup)
@@ -211,19 +212,9 @@ The system does not hard-code detection results or fabricate model accuracy.
 
 ## 🚨 4. Attack Classification
 
-Depending on the selected dataset, the system can work with categories such as:
+The full-flow synthetic trainer generates nine classes: BENIGN, DoS, DDoS, Port Scan, Brute Force, Botnet, Web Attack, Infiltration and Other. The current CIC-IDS2017 model learned all nine classes. Test coverage is limited for DDoS, Infiltration and Other.
 
-* BENIGN
-* DoS
-* DDoS
-* Port Scan
-* Brute Force
-* Botnet
-* Web Attack
-* Infiltration
-* Other
-
-The exact labels depend on the dataset used for training.
+The header rules can also report UDP Flood, ICMP Flood and SYN burst. The six-feature manual-form estimator has a separate label vocabulary and reports its own training dataset. Check `detection_method` and `model_used` on each detection to see which component produced it.
 
 ---
 
@@ -354,13 +345,13 @@ Normal          Suspicious
 
 # 🧠 Machine Learning Pipeline
 
-The trainer reads 24 configured features and a class label from each CSV row. A seeded split assigns examples from each class to training, validation and test sets in approximately 60/20/20 proportions. It fits Random Forest, XGBoost and Logistic Regression on the training set, selects the highest weighted F1 on the validation set, then evaluates the selected estimator on the untouched test set. Only Logistic Regression uses the fitted feature scaler.
+Random Forest, XGBoost and Logistic Regression fit the same 24 features. Only Logistic Regression uses a scaler, fitted on training rows. The trainer selects the highest validation macro-F1 and evaluates that estimator on the test partition. It honors prepared split assignments. Synthetic and other unpartitioned CSV inputs use a seeded, class-stratified 60/20/20 split.
 
 ---
 
 # 🧹 Data Preprocessing
 
-Map the dataset to the column names and units used by the flow extractor before training. The trainer requires finite numeric features and a nonempty `label` on every row. Supply at least two classes and at least three examples per class so each partition can represent every class. Remove duplicates and choose a dataset representative of the deployment when preparing the CSV.
+Use finite numeric features and a nonempty label. Unpartitioned CSVs need at least three examples of each class. Prepared data needs nonempty train, validation and test partitions and at least two training classes. A class found only in held-out data remains visible in the evaluation matrix.
 
 ---
 
@@ -425,7 +416,7 @@ The model's prediction represents a machine-learning classification and should n
 
 # 🎯 Threat Scoring
 
-The risk engine combines the class, model confidence and flow indicators such as packet rate, TCP flags and service port. The alert threshold is configurable in **System Settings**.
+Header rules use the full category base score. Model detections scale that base by confidence. The risk engine combines the resulting score and flow indicators such as packet rate, TCP flags and service port. The alert threshold is configurable in **System Settings**.
 
 Example:
 
@@ -462,7 +453,9 @@ Default limits are 50 MiB, 100,000 packet records and 10,000 flows per import. I
 
 Choose **Start monitoring** on the dashboard. **Local interface** lists adapters on the computer running the native backend. Select the authorized adapter, then choose **Start capture**. On Windows, the adapter needs a working Npcap driver and capture permissions.
 
-The reader retains IP header metadata, aggregates it in three-second windows, and saves classified flow records under **Live capture**. A long-running connection may produce records in several windows. A full buffer increments the session's dropped-packet count. **Stop capture**, closing the monitoring tab or the 15-minute session limit ends collection.
+For TCP, the extractor identifies the initiator from a SYN without ACK. Until it sees one, it treats the lower TCP or UDP port as the service. Equal ports and protocols without ports keep the first observed direction. The idle timeout is 120 seconds.
+
+The reader retains IP header metadata, aggregates it in three-second windows, and saves classified flow records under **Live capture**. A long-running connection may produce records in several windows. The classifier can combine up to 15 seconds of TCP metadata across updates, capped at 1,024 headers per connection and 8,192 per session buffer. The graph and history count each packet in its own window. A new connection starts fresh. A full buffer increments the session's dropped-packet count. **Stop capture**, closing the monitoring tab or the 15-minute session limit ends collection.
 
 Choose **Simulated traffic** and **Start demo** to exercise the same workflow using generated traffic metadata. The dashboard marks those observations as **Simulated demo**. This mode works without an adapter.
 
@@ -526,7 +519,7 @@ New records identify their origin as live capture, uploaded PCAP, manual input o
 # 📁 Project Structure
 
 ```text
-ai-nids/
+ids-ai/
 │
 ├── backend/
 │   ├── app/
@@ -563,6 +556,9 @@ ai-nids/
 │
 ├── ml/
 │   ├── training/
+│   │   ├── prepare_cicids.py
+│   │   ├── train.py
+│   │   └── train_summary.py
 │   └── saved_models/
 │
 ├── tests/
@@ -582,13 +578,31 @@ ai-nids/
 
 # 📊 Dataset
 
-The starter trainer can generate 6,000 synthetic flows. To use an external labeled dataset, convert its fields, units and labels to the trainer's CSV schema. The schema is defined by `FEATURE_COLUMNS` in [the training script](ml/training/train.py).
+The real-data evaluation uses the eight CIC-IDS2017 labeled flow tables from the Canadian Institute for Cybersecurity (Sharafaldin, Lashkari and Ghorbani). The preparation script reads original CSVs and equivalent Parquets. It needs the labeled-flow export with source port, protocol and source IP. Time grouping also needs timestamps. The reduced MachineLearningCSV export omits required fields. [UNB dataset and citation](https://www.unb.ca/cic/datasets/ids-2017.html) · [Exact Parquet revision used here](https://huggingface.co/datasets/bvsam/cic-ids-2017/tree/70bac6246d99cf046186a02e1cce6883e2ffe7ea/traffic_labels)
+
+To evaluate the current capture-compatible trainer, place all eight Parquets from that revision in a directory by themselves. Run from the repository root.
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pip install pyarrow
+.\backend\.venv\Scripts\python.exe -m ml.training.prepare_cicids C:\data\traffic_labels --split-by time --capture-v2 --fraction 0.20 --enrich-training --output backend\datasets\cicids2017-capture.csv
+.\backend\.venv\Scripts\python.exe -m ml.training.train --dataset backend\datasets\cicids2017-capture.csv --report backend\datasets\candidate-results.json
+```
+
+With `--capture-v2`, the fraction applies only to training. This run sampled 20% of eligible training records with seed 42 in sorted filename order and retained all training examples of Web Attack, Botnet, Brute Force, Infiltration and Other. Validation and test use the full eligible windows. Preparation converts microsecond durations to seconds, drops invalid rows and deduplicates the original 24 measurements across files. Five-minute windows are assigned by a stable hash. Flows that cross a window boundary are excluded. Hosts and attack campaigns can recur across partitions.
+
+The 18 model inputs are elapsed time, IP protocol number, lower port, first observed TCP window, minimum and maximum packet gaps, and six measurements per direction. Each direction contributes packet count, payload bytes, minimum, maximum and sample standard deviation of payload length, and elapsed time. Directions are ordered by port. The parser computes transport lengths from headers. Wire sizes and TCP flag counts are available separately for display and header rules.
+
+The trainer compares XGBoost and Random Forest with and without moderate class weighting. It selects the largest mean of validation macro-F1 and Web Attack F1. Publication requires test macro-F1 of at least 0.60 and recall of at least 0.20 for every class with 20 or more examples. Web Attack must have at least 20 examples and both precision and recall of at least 0.20 overall and on flows up to three seconds. The loader checks those thresholds again. Use `--report` to inspect a rejected run. Restart the API after a successful training run.
+
+For a source-disjoint evaluation, use `--split-by source`. For all records, omit `--fraction`. A source-disjoint trial on the same sample provided test examples for only BENIGN and Botnet. Always check the printed per-class partition counts.
+
+Training without a dataset generates 6,000 synthetic flows with overlapping profiles, sampled directional packet lengths, packet-scaled TCP flag counts and 2% changed labels. Those records and the manual form's separate synthetic profiles are generated locally.
 
 ---
 
 # ⚙️ Installation
 
-For the Windows setup below, use Python 3.11 or later and Node.js 24 with npm. Run both PowerShell terminals from the `ids-ai` project root. PCAP analysis uses uploaded files. Physical interface capture additionally requires Npcap on Windows.
+For the Windows setup below, use Python 3.12 or later and Node.js 24 with npm. Run both PowerShell terminals from the `ids-ai` project root. PCAP analysis uses uploaded files. Physical interface capture additionally requires Npcap on Windows.
 
 ---
 
@@ -629,9 +643,9 @@ npm.cmd run dev -- --host 127.0.0.1 --port 3000 --strictPort
 
 # 🧠 ML Model Training
 
-The checkout includes the six-feature Random Forest used by the manual form. The 24-feature flow classifier has a separate artifact created by the trainer below. The Models page lists the classifiers available to this installation. A missing or unreadable basic model leaves the recorded flow assessment available.
+The checkout includes the 18-feature XGBoost model for live capture and PCAP analysis and the six-feature Random Forest for the manual form. Both load when the API starts. The Models page shows the loaded classifiers and their evaluation results.
 
-The API loads an existing model on startup. If the estimator is unavailable during inference, header rules can flag a high-rate TCP SYN burst with no observed acknowledgements. Rule-based detections show the rule as their method.
+The API verifies the model bytes against the trusted SHA-256 in `backend/models/model_metrics.json` before deserialization. Keep the manifest and artifacts together and protect both from untrusted writes. If the estimator is unavailable during inference, header rules can flag a high-rate TCP SYN burst with no observed acknowledgements. Health and each detection expose `model_loaded` and `degraded` for the full-flow estimator. Missing or unverifiable artifacts and inference errors activate degraded status. An intentional header rule can run while the model is healthy.
 
 To train with your own labeled CSV, run the command below from the project root. Supply the actual file path. The trainer expects the 24 numeric feature columns plus a `label` column, with durations and inter-arrival times in seconds, sizes in bytes, rates per second and protocol as an IP protocol number.
 
@@ -1042,22 +1056,72 @@ By completing this project, the developer gains practical experience in:
 
 ---
 
-# 📈 Model Evaluation
+# Results
 
-The project should evaluate models using:
+**CIC-IDS2017 capture model.** XGBoost passed the deployment checks after training on 365,317 flows and validation on 449,448. Both columns below use the same 493,155 held-out test flows, including 885 labeled Web Attack. The previous eight-feature classifier was retrained with its original enriched 4% sample and class weighting. The new model uses the larger sample and the 18 measurements described above.
+
+| Held-out metric | Previous | Current |
+| --- | ---: | ---: |
+| Macro-F1 | 0.6272 | 0.8279 |
+| Web Attack precision | 0.0355 | 0.8222 |
+| Web Attack recall | 0.1672 | 0.8780 |
+| Web Attack F1 | 0.0586 | 0.8492 |
+| Web Attack precision, up to three seconds | 0.0011 | 0.5455 |
+| Web Attack recall, up to three seconds | 0.0455 | 0.4545 |
+
+The model identified 777 of 885 web attacks and produced 168 false web alerts. It identified 30 of 66 short web attacks. On the 394,504 test rows whose model inputs were absent from both training and validation, macro-F1 was 0.8256 and Web Attack F1 was 0.8575. The test set contained zero DDoS, four Infiltration and one Other example. The [model manifest](backend/models/model_metrics.json) contains the confusion matrix and per-class metrics.
+
+These scores describe complete labeled CIC flows. A live three-second interval can also contain fragments of longer connections. Local Wi-Fi traffic has no ground-truth labels, and encrypted web requests are classified from packet metadata. In the dashboard, **Models** shows separate results for all and short web attacks.
+
+**Earlier 24-feature CIC-IDS2017 benchmark.** The original six-class synthetic XGBoost and the retrained seven-class CIC-IDS2017 XGBoost scored the same 19,812 flows. Training used 71,599 rows and validation used 17,902. The scores below evaluate the estimator directly. The deployed application can also apply header rules.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Macro-F1, union of observed and predicted labels (scikit-learn default) | 0.1381 | 0.6510 |
+| Macro-F1, six labels with test examples | 0.1381 | 0.7595 |
+
+One DoS flow was classified as DDoS. That extra predicted class contributes a zero to the default macro average. Web Attack recall was zero, Botnet had only five test flows, and DDoS and Infiltration had no test examples. The sampled data contained no Other flows.
+
+| Actual class | Test flows | Before precision | Before recall | After precision | After recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BENIGN | 15063 | 0.797 | 0.861 | 0.994 | 0.998 |
+| Botnet | 5 | 0.000 | 0.000 | 0.556 | 1.000 |
+| Brute Force | 78 | — | 0.000 | 1.000 | 0.910 |
+| DDoS | 0 | — | — | 0.000 | — |
+| DoS | 4609 | — | 0.000 | 0.995 | 0.992 |
+| Port Scan | 11 | 0.000 | 0.091 | 1.000 | 0.818 |
+| Web Attack | 46 | — | 0.000 | 0.000 | 0.000 |
+| Infiltration | 0 | — | — | — | — |
+
+A dash means the denominator is zero. Both matrices use actual classes as rows and predicted classes as columns, in the table order above.
+
+**Before**
 
 ```text
-Accuracy
-Precision
-Recall
-F1 Score
-Confusion Matrix
-ROC-AUC
+12976     7     0     0     0  2080     0     0
+    5     0     0     0     0     0     0     0
+   73     0     0     0     0     5     0     0
+    0     0     0     0     0     0     0     0
+ 3166     0     0     0     0  1443     0     0
+   10     0     0     0     0     1     0     0
+   43     0     0     0     0     3     0     0
+    0     0     0     0     0     0     0     0
 ```
 
-For imbalanced cybersecurity datasets, accuracy alone should not be treated as sufficient evidence of model quality.
+**After**
 
-Precision, recall, F1-score, class-wise results, and the confusion matrix should also be examined.
+```text
+15037     4     0     0    19     0     3     0
+    0     5     0     0     0     0     0     0
+    7     0    71     0     0     0     0     0
+    0     0     0     0     0     0     0     0
+   38     0     0     1  4570     0     0     0
+    0     0     0     0     2     9     0     0
+   46     0     0     0     0     0     0     0
+    0     0     0     0     0     0     0     0
+```
+
+**Synthetic, independent seed.** On 1,800 new-generator flows (seed 177), nine-class macro-F1 was 0.1901 for the original model and 0.7128 for XGBoost retrained on the revised synthetic generator. The default test suite checks this independent distribution. Set `CICIDS_EVALUATION_CSV` to the prepared benchmark CSV when running pytest to also verify the installed full-flow artifact against its recorded macro-F1 and a 0.60 regression floor. The real-data model and its validation and test metrics are described in the [model manifest](backend/models/model_metrics.json).
 
 ---
 

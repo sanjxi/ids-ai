@@ -13,6 +13,9 @@ class RiskEngine:
     CATEGORY_BASE_RISK: Dict[str, float] = {
         "BENIGN": 5.0,
         "Normal": 5.0,
+        "UDP Flood": 75.0,
+        "ICMP Flood": 75.0,
+        "SYN burst": 65.0,
         "DoS": 75.0,
         "DDoS": 85.0,
         "Port Scan": 55.0,
@@ -31,7 +34,8 @@ class RiskEngine:
         cls,
         prediction: str,
         confidence: float,
-        features: Dict[str, Any]
+        features: Dict[str, Any],
+        detection_method: str = "model",
     ) -> Tuple[float, str]:
         """
         Calculates a 0-100 Threat Score and maps it to a Severity level.
@@ -52,7 +56,7 @@ class RiskEngine:
         base_score = cls.CATEGORY_BASE_RISK.get(prediction, 60.0)
 
         # Scale by prediction confidence
-        score = base_score * (0.5 + 0.5 * confidence)
+        score = base_score if detection_method == "heuristic" else base_score * (0.5 + 0.5 * confidence)
 
         # Heuristic 1: High packet rate / byte volume boost
         packet_rate = float(features.get("packet_rate", 0))
@@ -62,7 +66,10 @@ class RiskEngine:
             score += 5.0
 
         # Heuristic 2: Sensitive destination port targeting
-        dst_port = int(features.get("destination_port", 0))
+        try:
+            dst_port = int(features.get("destination_port", 0))
+        except (ValueError, TypeError, OverflowError):
+            dst_port = None
         if dst_port in cls.CRITICAL_PORTS:
             score += 5.0
 

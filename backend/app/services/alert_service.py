@@ -18,13 +18,14 @@ class AlertService:
         threat_score: float,
         severity: str,
         status: str = "New",
-        *, source="legacy", timestamp=None, commit=True,
+        *, source="legacy", timestamp=None, model_loaded=None, degraded=None, commit=True,
         detection_method=None, model_used=None, evidence=None
     ) -> Alert:
         alert = Alert(
             source_ip=source_ip,
             source=source,
             timestamp=timestamp,
+            model_loaded=model_loaded, degraded=degraded,
             detection_method=detection_method,
             model_used=model_used,
             evidence=evidence,

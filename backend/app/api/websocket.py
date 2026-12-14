@@ -10,7 +10,7 @@ from starlette.websockets import WebSocketState
 
 from app.config import settings
 from app.database import SessionLocal
-from app.network.flow_extractor import FlowExtractor
+from app.network.flow_extractor import FlowExtractor, LiveFlowHistory
 from app.network.live_capture import HeaderCapture, capture_interfaces
 from app.network.pcap_analyzer import PCAPAnalyzer
 
@@ -80,8 +80,8 @@ def _demo_headers():
     return headers
 
 
-def _record_window(headers, mode):
-    flows = FlowExtractor.extract_flows(headers)
+def _record_window(headers, mode, history=None):
+    flows = FlowExtractor.extract_flows(headers, history=history)
     if not flows:
         return None
     with SessionLocal.begin() as db:
@@ -103,7 +103,7 @@ async def _message(websocket, kind, **data):
     await websocket.send_json({"type": kind, "data": data})
 
 
-async def _run_stream(websocket, mode, capture):
+async def _run_stream(websocket, mode, capture, history):
     if capture:
         capture.start()
         deadline = time.monotonic() + 10
@@ -121,7 +121,7 @@ async def _run_stream(websocket, mode, capture):
             raise ValueError("Capture stopped because the interface became unavailable.")
         headers, dropped = capture.drain() if capture else (_demo_headers(), 0)
         if headers:
-            latest = await asyncio.to_thread(_record_window, headers, mode)
+            latest = await asyncio.to_thread(_record_window, headers, mode, history)
             if latest:
                 await _message(websocket, "TRAFFIC_FLOW", **latest, dropped_packets=dropped)
     else:
@@ -137,6 +137,7 @@ async def websocket_monitoring_endpoint(websocket: WebSocket):
     mode = websocket.query_params.get("mode", "demo")
     capture = None
     reserved = None
+    history = LiveFlowHistory() if mode == "live" else None
     try:
         if mode == "live":
             selected = websocket.query_params.get("interface")
@@ -153,7 +154,7 @@ async def websocket_monitoring_endpoint(websocket: WebSocket):
             reserved = selected
         elif mode != "demo":
             raise ValueError("Choose live capture or a demo session.")
-        await _run_stream(websocket, mode, capture)
+        await _run_stream(websocket, mode, capture, history)
     except WebSocketDisconnect:
         pass
     except ValueError as exc:
@@ -167,7 +168,7 @@ async def websocket_monitoring_endpoint(websocket: WebSocket):
                 await asyncio.to_thread(capture.stop)
                 final_headers, _ = capture.drain()
                 if final_headers:
-                    await asyncio.to_thread(_record_window, final_headers, mode)
+                    await asyncio.to_thread(_record_window, final_headers, mode, history)
         finally:
             if reserved:
                 _active_interfaces.discard(reserved)

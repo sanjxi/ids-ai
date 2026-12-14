@@ -18,12 +18,13 @@ class FlowService:
         byte_count: int,
         prediction: str = "BENIGN",
         threat_score: float = 0.0,
-        *, source="legacy", timestamp=None, commit=True
+        *, source="legacy", timestamp=None, model_loaded=None, degraded=None, commit=True
     ) -> TrafficFlow:
         flow = TrafficFlow(
             source_ip=source_ip,
             source=source,
             timestamp=timestamp,
+            model_loaded=model_loaded, degraded=degraded,
             destination_ip=destination_ip,
             protocol=protocol,
             source_port=source_port,

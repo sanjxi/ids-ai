@@ -68,3 +68,10 @@ export function detectorName(item) {
   if (item.detection_method === 'demo') return 'Simulated demo';
   return 'Unrecorded';
 }
+
+export function classificationText(flow) {
+  if (flow.prediction === 'BENIGN' && (flow.detection_method === 'heuristic' || flow.degraded === true)) {
+    return 'No rule matched';
+  }
+  return flow.prediction;
+}

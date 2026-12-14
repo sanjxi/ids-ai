@@ -22,6 +22,8 @@ class PredictionRequest(BaseModel):
     fwd_pkts_count: Count
     bwd_pkts_count: Count
     total_bytes: Count
+    payload_bytes: Count | None = None
+    max_payload_bytes: Count | None = None
     packet_rate: Measurement = 0.0
     bytes_per_sec: Measurement = 0.0
     avg_pkt_size: Measurement = 0.0
@@ -67,6 +69,10 @@ class PredictionRequest(BaseModel):
         flags = (self.syn_flag_cnt, self.ack_flag_cnt, self.fin_flag_cnt, self.rst_flag_cnt, self.psh_flag_cnt)
         if max(flags) > packets:
             raise ValueError("A flag count cannot exceed the number of packets.")
+        if self.payload_bytes is not None and self.payload_bytes > self.total_bytes:
+            raise ValueError("Payload bytes cannot exceed total bytes.")
+        if self.max_payload_bytes is not None and (self.payload_bytes is None or self.max_payload_bytes > self.payload_bytes):
+            raise ValueError("Maximum payload requires a sufficient measured payload total.")
         if self.protocol != 6 and any(flags):
             raise ValueError("Only TCP flows can contain TCP flags.")
         if self.flow_duration > 0 and max(packets, self.total_bytes) / self.flow_duration > 1e19:
@@ -95,6 +101,8 @@ class PredictionResponse(BaseModel):
     explanation: list[str]
     feature_importance: list[FeatureAttribution]
     model_used: str
+    model_loaded: bool
+    degraded: bool
     detection_method: str
     source: str
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

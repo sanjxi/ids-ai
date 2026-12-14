@@ -22,6 +22,8 @@ def get_health(db: Session = Depends(get_db)):
         "version": settings.VERSION,
         "database": db_status,
         "model_loaded": predictor.is_loaded,
+        "degraded": predictor.degraded,
+        "capture_warning": ml_status.get("capture_warning"),
         "active_model": ml_status.get("model_name", "None"),
         "environment": settings.ENVIRONMENT
     }

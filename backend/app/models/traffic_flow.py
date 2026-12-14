@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, JSON
+from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, JSON
 from app.database import Base
 from app.services.observation import utc_now, utc_string
 
@@ -18,6 +18,8 @@ class TrafficFlow(Base):
     prediction = Column(String(50), default="BENIGN", index=True)
     threat_score = Column(Float, default=0.0)
 
+    model_loaded = Column(Boolean)
+    degraded = Column(Boolean)
     source = Column(String(16), nullable=False, server_default="legacy", index=True)
     capture_features = Column(JSON(none_as_null=True), nullable=True)
 
@@ -26,6 +28,8 @@ class TrafficFlow(Base):
             "id": self.id,
             "timestamp": utc_string(self.timestamp),
             "source": self.source,
+            "model_loaded": self.model_loaded,
+            "degraded": self.degraded,
             "source_ip": self.source_ip,
             "destination_ip": self.destination_ip,
             "protocol": self.protocol,

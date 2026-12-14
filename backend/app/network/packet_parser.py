@@ -94,12 +94,14 @@ class PacketParser:
         if not layer:
             return None
 
+        extension_bytes = 0
         transport = layer.payload
         if isinstance(layer, IPv6):
             proto = int(layer.nh)
             while isinstance(transport, _IPv6ExtHdr):
                 if isinstance(transport, IPv6ExtHdrFragment) and transport.offset:
                     return None
+                extension_bytes += len(transport) - len(transport.payload)
                 proto = int(transport.nh)
                 transport = transport.payload
         else:
@@ -110,21 +112,35 @@ class PacketParser:
         flags = dict.fromkeys(("syn", "ack", "fin", "rst", "psh"), 0)
         src_port = dst_port = 0
         name = PacketParser.protocol_name(proto)
+        payload_length = 0
         if proto in (6, 17):
             expected = TCP if proto == 6 else UDP
             if not isinstance(transport, expected):
                 return None
             src_port, dst_port = int(transport.sport), int(transport.dport)
             if proto == 6:
+                # Use declared IP/TCP lengths even when a PCAP stores only the headers.
+                if isinstance(layer, IP):
+                    ip_bytes = (layer.len if layer.len is not None else len(layer))
+                    ip_header = 4 * layer.ihl if layer.ihl is not None else len(layer) - len(layer.payload)
+                    segment_bytes = ip_bytes - ip_header
+                else:
+                    segment_bytes = (layer.plen if layer.plen is not None else len(layer.payload)) - extension_bytes
+                tcp_header = 4 * transport.dataofs if transport.dataofs is not None else len(transport) - len(transport.payload)
+                payload_length = max(0, segment_bytes - tcp_header)
                 flags = {name: int(flag in transport.flags) for name, flag in
                          (("syn", "S"), ("ack", "A"), ("fin", "F"), ("rst", "R"), ("psh", "P"))}
+
+            else:
+                payload_length = max(0, (transport.len if transport.len is not None else len(transport)) - 8)
 
         timestamp = float(pkt.time)
         if not math.isfinite(timestamp) or not 0 <= timestamp < 253402300799:
             raise ValueError("Capture contains an unsupported packet timestamp.")
         return {
             "id": index + 1, "timestamp": timestamp, "length": pkt.wirelen or len(pkt),
-            "src_ip": layer.src, "dst_ip": layer.dst, "protocol": name,
+            "tcp_window": int(transport.window) if proto == 6 else 0,
+            "payload_length": payload_length, "src_ip": layer.src, "dst_ip": layer.dst, "protocol": name,
             "protocol_num": proto, "src_port": src_port, "dst_port": dst_port, "flags": flags
         }
 
