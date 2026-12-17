@@ -67,23 +67,23 @@ export default function ContentDetection({mode}) {
     try { setResult({...assessUrl(url), timestamp:new Date().toISOString()}); }
     catch { setError('Enter a valid HTTP or HTTPS website address.'); }
   }
-  const action = 'rounded-lg bg-indigo-600 px-4 py-2 font-semibold disabled:opacity-50';
-  return <section className="glass-panel max-w-3xl space-y-4 rounded-xl p-5">
+  const action = 'rounded-lg primary-action px-4 py-2 font-semibold disabled:opacity-50';
+  return <section className="panel max-w-3xl space-y-4 rounded-xl p-5">
     {mode === 'url' ? <form onSubmit={checkUrl} className="space-y-3">
       <label className="block">Website or YouTube URL<input required value={url} onChange={e => {setUrl(e.target.value); setResult(null); setError('');}}
-        className="mt-2 block w-full rounded bg-slate-900 p-3" placeholder="https://www.youtube.com/watch?v=…" /></label>
-      <p className="text-sm text-slate-400">Checks the address locally. Page content and redirects are outside this check.</p>
+        className="mt-2 block w-full rounded border border-neutral-400 bg-white p-3" placeholder="https://www.youtube.com/watch?v=…" /></label>
+      <p className="text-sm">Checks the address locally. Page content and redirects are outside this check.</p>
       <button className={action}>Check URL</button></form> :
       <div className="space-y-3"><p>Select one application window or browser tab. One frame is checked locally for English warning text.</p>
       <button disabled={busy} className={action} onClick={() => readScreen(null)}>Select window or tab</button>
       <label className="block text-sm">Or upload a screenshot<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy}
         className="mt-1 block" onChange={e => {const file=e.target.files[0]; e.target.value=''; if(file) readScreen(file);}}/></label></div>}
     {busy && <p role="status">Reading selected screen…</p>}
-    {error && <p role="alert" className="text-rose-300">{error}</p>}
-    {result && <article aria-live="polite" className="space-y-2 border-t border-slate-700 pt-4">
+    {error && <p role="alert">{error}</p>}
+    {result && <article aria-live="polite" className="space-y-2 border-t border-neutral-400 pt-4">
       <h2 className="text-xl font-semibold">{result.classification}</h2>
       <p className="break-all text-sm">Source · {result.source} {result.detail && '· ' + result.detail}</p>
       <p className="text-sm">Time · {formatTime(result.timestamp)}</p>
-      {result.evidence.map(line => <p key={line} className="text-sm text-slate-300">{line}</p>)}</article>}
+      {result.evidence.map(line => <p key={line} className="text-sm">{line}</p>)}</article>}
   </section>;
 }

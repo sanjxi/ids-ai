@@ -14,6 +14,7 @@ from starlette.websockets import WebSocket
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from app.api import websocket as monitor
 from app.database import Base
+from app.models.alert import Alert
 from app.models.traffic_flow import TrafficFlow
 from app.network import live_capture
 
@@ -32,7 +33,7 @@ def test_capture_window_retains_enough_measurements_to_detect_udp_flood(monkeypa
     assert predictor.classify({**flow, "protocol": flow["protocol_num"]}).prediction == "UDP Flood"
 
 
-async def session(query, stop_on="TRAFFIC_FLOW", origin="http://127.0.0.1:3000"):
+async def session(query, stop_on="TRAFFIC_FLOW", origin="http://127.0.0.1:3000", *, graceful=False):
     queue = asyncio.Queue()
     await queue.put({"type": "websocket.connect"})
     output = []
@@ -41,7 +42,8 @@ async def session(query, stop_on="TRAFFIC_FLOW", origin="http://127.0.0.1:3000")
             data = json.loads(message["text"])
             output.append(data)
             if data["type"] == stop_on:
-                await queue.put({"type": "websocket.disconnect", "code": 1000})
+                await queue.put({"type": "websocket.receive", "text": "stop"} if graceful
+                                else {"type": "websocket.disconnect", "code": 1000})
         else:
             output.append(message)
     socket = WebSocket({
@@ -67,6 +69,7 @@ def test_demo_sessions_save_labeled_flows_without_a_capture_socket(monkeypatch, 
     assert event["batch_flow_count"] >= 1
     with factory() as db:
         assert db.query(TrafficFlow).filter_by(source="demo").count() == event["batch_flow_count"]
+        assert db.query(Alert).filter_by(source="demo").count() == event["batch_alert_count"]
     engine.dispose()
 
 
@@ -98,9 +101,14 @@ def test_mocked_capture_flushes_final_headers_and_releases_adapter(monkeypatch, 
     monkeypatch.setattr(monitor, "SessionLocal", factory)
     monkeypatch.setattr(monitor, "capture_interfaces", lambda: {"test": object()})
     monkeypatch.setattr(monitor, "HeaderCapture", MockCapture)
-    for _ in range(2):
-        output = asyncio.run(session("mode=live&interface=test", stop_on="MONITOR_STATUS"))
+    for graceful in (False, True):
+        output = asyncio.run(session("mode=live&interface=test", stop_on="MONITOR_STATUS", graceful=graceful))
         assert output[1]["data"] == {"mode": "live", "state": "running"}
+        if graceful:
+            assert [msg["type"] for msg in output[2:]] == ["TRAFFIC_FLOW", "websocket.close"]
+            assert output[2]["data"]["batch_flow_count"] >= 1
+        else:
+            assert len(output) == 2
     assert stopped == [True, True]
     assert "test" not in monitor._active_interfaces
     with factory() as db:

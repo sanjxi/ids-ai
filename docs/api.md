@@ -1,6 +1,6 @@
 # AI-NIDS API
 
-The native Windows setup serves HTTP on `http://127.0.0.1:8001`. All application routes below start with `/api`. Swagger UI includes the full request and response schemas. [Open local API documentation](http://127.0.0.1:8001/docs)
+The Windows commands in the README serve HTTP on `http://127.0.0.1:8006`. All application routes below start with `/api`. Swagger UI includes the full request and response schemas. [Open local API documentation](http://127.0.0.1:8006/docs)
 
 ## Endpoints
 
@@ -11,7 +11,14 @@ The native Windows setup serves HTTP on `http://127.0.0.1:8001`. All application
 | GET | `/api/alerts` | Search and paginate alerts by source, age, severity, triage status and category. |
 | GET | `/api/alerts/{id}` | Inspect endpoints, capture or event time, source, recorded evidence, classification method and risk score. |
 | POST | `/api/alerts/{id}/status` | Set triage status using a JSON body such as `{"status":"Investigating"}`. |
+| GET | `/api/alerts/deletion-preview` | Preview matching alerts across all pages using the list filters. |
+| DELETE | `/api/alerts` | Confirm the same filters, `selection` and `through_id` from the preview. A changed selection returns 409. |
+| DELETE | `/api/alerts/{id}` | Remove a single alert using its timestamp including timezone. Traffic history is preserved. |
 | GET | `/api/traffic` | Search flow records, including benign traffic and classifications that generated no alert. |
+| GET | `/api/traffic/live/timeline` | Read 15 UTC minute buckets of live flow, packet and byte counts. |
+| GET | `/api/traffic/live/training.csv` | Download up to 5,000 measured flows with empty labels for independent review. |
+| DELETE | `/api/traffic/{id}` | Remove one flow using its timestamp including timezone. |
+| DELETE | `/api/traffic` | Remove all flow history across sources. Alerts are preserved. |
 | GET | `/api/settings/alerts` | Read the saved automatic-alert policy. |
 | PUT | `/api/settings/alerts` | Save the automatic-alert policy, for example `{"enabled":true,"threshold":40}`. |
 | POST | `/api/predict` | Classify a manually supplied flow and save a record with source `manual`. |
@@ -45,6 +52,8 @@ Triage accepts `New`, `Investigating`, `Resolved` and `False Positive`. The save
 
 ## Analysis inputs
 
+The manual result includes `alert_generated` for the recorded assessment. Saved flow details include `detection_method`, `model_used` and `confidence`. A rule assessment has null confidence in history. Records created before these fields were added keep nulls for unknown values.
+
 The manual prediction response includes `summary_estimate` when the basic Random Forest artifact is installed. It uses duration, forward and reverse packet counts, total bytes, destination port and protocol. Its confidence is the model's probability estimate for the selected class. The displayed macro F1 averages F1 across classes on a separate test split. The bundled model uses generated flows. The recorded assessment in `prediction` also uses any available authentication, multi-flow or advanced feature evidence.
 
 From the project root, run `python ml/training/train_summary.py --dataset labeled_flows.csv` with the backend Python environment. The CSV needs `flow_duration`, `fwd_pkts_count`, `bwd_pkts_count`, `total_bytes`, `destination_port`, `protocol` and `label`. The trainer reserves 25% of the rows for a stratified test set, saves the model and records its test macro F1. Restart the backend after retraining. Omitting the dataset argument trains on the bundled synthetic profiles.
@@ -62,8 +71,8 @@ PCAP analysis supports PCAP and PCAPNG. Successful reports identify `total_packe
 Use the native backend for capture on the Windows host. Adapter discovery and monitoring require a local client, and browser clients must use an allowed local origin. For physical capture, read `/api/monitoring/interfaces` first, URL-encode the selected ID, and pass it in `interface`.
 
 ```text
-ws://127.0.0.1:8001/api/ws/monitoring?mode=live&interface=<encoded-interface-id>
-ws://127.0.0.1:8001/api/ws/monitoring?mode=demo
+ws://127.0.0.1:8006/api/ws/monitoring?mode=live&interface=<encoded-interface-id>
+ws://127.0.0.1:8006/api/ws/monitoring?mode=demo
 ```
 
-Each message contains `type` and `data`. `MONITOR_STATUS` reports the mode and session state. `TRAFFIC_FLOW` reports the latest flow from a committed batch, the batch's flow count and the cumulative number of headers dropped from the session buffer. Query `/api/traffic` to retrieve all persisted flows. `MONITOR_ERROR` carries a user-readable `detail`. Closing the socket stops the session. The time limit is 15 minutes.
+Each message contains `type` and `data`. `MONITOR_STATUS` reports the mode and session state. `TRAFFIC_FLOW` reports the latest flow from a committed batch, `batch_flow_count`, `batch_alert_count` and cumulative `dropped_packets` from the session buffer. Query `/api/traffic` to retrieve all persisted flows. `MONITOR_ERROR` carries a user-readable `detail`. Send `stop` and wait for the server to close the socket to receive the last partial batch. Disconnecting also stops collection. The time limit is 15 minutes.

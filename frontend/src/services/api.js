@@ -20,10 +20,21 @@ export const fetchDashboard = async (params = {}, signal) => {
   return res.data;
 };
 
-export const fetchAlerts = async (params = {}) => {
-  const res = await api.get('/alerts', { params });
+export const fetchAlerts = async (params = {}, signal) => {
+  const res = await api.get('/alerts', { params, signal });
   return res.data;
 };
+
+export const previewAlertDeletion = async filters =>
+  (await api.get('/alerts/deletion-preview', {params: filters})).data;
+
+export const deleteMatchingAlerts = async (filters, preview, selectedId) =>
+  (await api.delete('/alerts', {params: {
+    ...filters, through_id: preview.through_id, selection: preview.selection, selected_id: selectedId,
+  }})).data;
+
+export const deleteAlert = async alert =>
+  (await api.delete(`/alerts/${alert.id}`, {params: {timestamp: alert.timestamp}})).data;
 
 export const fetchAlertDetail = async (id) => {
   const res = await api.get(`/alerts/${id}`);

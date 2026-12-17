@@ -84,10 +84,12 @@ def _record_window(headers, mode, history=None):
     flows = FlowExtractor.extract_flows(headers, history=history)
     if not flows:
         return None
+    alert_count = 0
     with SessionLocal.begin() as db:
-        for flow in flows:
-            latest = PCAPAnalyzer.record_flow(db, flow, mode)
-    return {**latest, "batch_flow_count": len(flows)}
+        for event in PCAPAnalyzer.record_capture(db, flows, mode):
+            alert_count += int(event["alert_generated"])
+            latest = event
+    return {**latest, "batch_flow_count": len(flows), "batch_alert_count": alert_count}
 
 
 async def _closed_during(websocket, seconds):
@@ -154,7 +156,16 @@ async def websocket_monitoring_endpoint(websocket: WebSocket):
             reserved = selected
         elif mode != "demo":
             raise ValueError("Choose live capture or a demo session.")
-        await _run_stream(websocket, mode, capture, history)
+        try:
+            await _run_stream(websocket, mode, capture, history)
+        finally:
+            if capture:
+                await asyncio.to_thread(capture.stop)
+                final_headers, dropped = capture.drain()
+                if final_headers:
+                    latest = await asyncio.to_thread(_record_window, final_headers, mode, history)
+                    if latest and websocket.client_state == websocket.application_state == WebSocketState.CONNECTED:
+                        await _message(websocket, "TRAFFIC_FLOW", **latest, dropped_packets=dropped)
     except WebSocketDisconnect:
         pass
     except ValueError as exc:
@@ -163,14 +174,7 @@ async def websocket_monitoring_endpoint(websocket: WebSocket):
         logger.exception("Monitoring session failed")
         await _message(websocket, "MONITOR_ERROR", detail="The monitoring session stopped. Check the backend log for details.")
     finally:
-        try:
-            if capture:
-                await asyncio.to_thread(capture.stop)
-                final_headers, _ = capture.drain()
-                if final_headers:
-                    await asyncio.to_thread(_record_window, final_headers, mode, history)
-        finally:
-            if reserved:
-                _active_interfaces.discard(reserved)
-            if websocket.client_state == websocket.application_state == WebSocketState.CONNECTED:
-                await websocket.close()
+        if reserved:
+            _active_interfaces.discard(reserved)
+        if websocket.client_state == websocket.application_state == WebSocketState.CONNECTED:
+            await websocket.close()

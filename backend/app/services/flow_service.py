@@ -1,5 +1,5 @@
 from typing import List, Optional, Tuple
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from app.services.observation import scoped
 from sqlalchemy import desc, or_
 from app.models.traffic_flow import TrafficFlow
@@ -58,16 +58,17 @@ class FlowService:
         if prediction:
             query = query.filter(TrafficFlow.prediction == prediction)
         if search:
-            pattern = f"%{search}%"
             query = query.filter(
                 or_(
-                    TrafficFlow.source_ip.like(pattern),
-                    TrafficFlow.destination_ip.like(pattern),
-                    TrafficFlow.prediction.like(pattern),
-                    TrafficFlow.protocol.like(pattern)
+                    TrafficFlow.source_ip.contains(search, autoescape=True),
+                    TrafficFlow.destination_ip.contains(search, autoescape=True),
+                    TrafficFlow.prediction.contains(search, autoescape=True),
+                    TrafficFlow.protocol.contains(search, autoescape=True)
                 )
             )
 
-        total_count = query.count()
-        flows = query.order_by(desc(TrafficFlow.timestamp), desc(TrafficFlow.id)).offset((page - 1) * limit).limit(limit).all()
+        total_count = query.with_entities(TrafficFlow.id).count()
+        flows = (query.options(defer(TrafficFlow.capture_features))
+                 .order_by(desc(TrafficFlow.timestamp), desc(TrafficFlow.id))
+                 .offset((page - 1) * limit).limit(limit).all())
         return flows, total_count

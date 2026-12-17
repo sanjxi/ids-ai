@@ -20,6 +20,9 @@ class TrafficFlow(Base):
 
     model_loaded = Column(Boolean)
     degraded = Column(Boolean)
+    detection_method = Column(String(20))
+    model_used = Column(String(100))
+    confidence = Column(Float)
     source = Column(String(16), nullable=False, server_default="legacy", index=True)
     capture_features = Column(JSON(none_as_null=True), nullable=True)
 
@@ -30,12 +33,15 @@ class TrafficFlow(Base):
             "source": self.source,
             "model_loaded": self.model_loaded,
             "degraded": self.degraded,
+            "detection_method": self.detection_method,
+            "model_used": self.model_used,
+            "confidence": self.confidence,
             "source_ip": self.source_ip,
             "destination_ip": self.destination_ip,
             "protocol": self.protocol,
             "source_port": self.source_port,
             "destination_port": self.destination_port,
-            "duration": round(self.duration, 4),
+            "duration": round(self.duration, 6),
             "packet_count": self.packet_count,
             "byte_count": self.byte_count,
             "prediction": self.prediction,

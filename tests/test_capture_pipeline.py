@@ -180,10 +180,10 @@ def test_multiflow_write_is_atomic(db, tmp_path, monkeypatch):
     wrpcap(str(path), packets())
     original = PCAPAnalyzer.record_flow
 
-    def fail_second(db, flow, source):
+    def fail_second(db, flow, source, **kwargs):
         if flow["protocol_num"] == 17 and flow["destination_port"] == 7:
             raise RuntimeError("Injected write failure")
-        return original(db, flow, source)
+        return original(db, flow, source, **kwargs)
 
     monkeypatch.setattr(PCAPAnalyzer, "record_flow", staticmethod(fail_second))
     with pytest.raises(RuntimeError):
@@ -201,6 +201,8 @@ def test_manual_rule_match_policy_and_provenance(db, monkeypatch):
     alert = db.query(Alert).one()
     assert alert.to_dict()["degraded"] is True and not alert.model_loaded
     assert db.query(TrafficFlow).one().to_dict()["degraded"] is True
+    saved = db.query(TrafficFlow).one().to_dict()
+    assert (saved["detection_method"], saved["model_used"], saved["confidence"]) == ("heuristic", "Header rules", None)
     assert (alert.source, alert.detection_method, alert.model_used) == ("manual", "heuristic", "Header rules")
     assert any("32 SYN" in line for line in alert.evidence)
     assert db.query(Prediction).one().model_name == "Header rules"
@@ -208,6 +210,52 @@ def test_manual_rule_match_policy_and_provenance(db, monkeypatch):
     db.commit()
     assert not predict_single_flow(request, db)["alert_generated"]
     assert db.query(Alert).count() == 1
+
+
+def test_batched_capture_preserves_order_rule_priority_and_confidence(db, monkeypatch):
+    calls = []
+
+    class Estimator:
+        classes_ = [1, 0]
+
+        def predict_proba(self, frame):
+            calls.append(frame["destination_port"].tolist())
+            return [[.95, .05] if port == 80 else [.01, .99] for port in frame["destination_port"]]
+
+    monkeypatch.setattr(predictor, "_model_data", {
+        "model": Estimator(), "feature_names": ["destination_port"],
+        "idx_to_label": {0: "BENIGN", 1: "Web Attack"}
+    })
+    monkeypatch.setattr(PCAPAnalyzer, "BATCH_SIZE", 3)
+    base, = FlowExtractor.extract_flows([PacketParser.parse_header(packets()[1])])
+    flows = [{**base, "destination_port": 80},
+             {**base, "fwd_pkts_count": 1500, "packet_rate": 2000},
+             base, base]
+    events = list(PCAPAnalyzer.record_capture(db, flows, "live"))
+    db.commit()
+    assert calls == [[80, 53], [53]]
+    assert [e["prediction"] for e in events] == ["Web Attack", "UDP Flood", "BENIGN", "BENIGN"]
+    saved = [row.to_dict() for row in db.query(TrafficFlow).order_by(TrafficFlow.id)]
+    assert [row["confidence"] for row in saved] == [.95, None, .99, .99]
+    assert [row["model_used"] for row in saved] == ["Estimator", "Header rules", "Estimator", "Estimator"]
+    assert db.query(Alert).count() == 2
+
+
+def test_batch_invalid_probability_does_not_discard_valid_neighbors(monkeypatch):
+    class Estimator:
+        classes_ = [0, 1]
+
+        def predict_proba(self, frame):
+            return [[float("nan"), 0] if value == 1 else [.05, .95] for value in frame["protocol"]]
+
+    monkeypatch.setattr(predictor, "_inference_failed", False)
+    monkeypatch.setattr(predictor, "_model_data", {
+        "model": Estimator(), "feature_names": ["protocol"], "idx_to_label": {0: "BENIGN", 1: "Other"}
+    })
+    results = predictor.classify_batch([{"protocol": value} for value in [6, 1, 17]])
+    assert [r.prediction for r in results] == ["Other", "BENIGN", "Other"]
+    assert [r.degraded for r in results] == [False, True, False]
+    assert predictor.degraded
 
 
 def test_single_packet_cannot_establish_port_scan_or_login_failure(monkeypatch):

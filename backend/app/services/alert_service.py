@@ -1,4 +1,4 @@
-from typing import List, Optional, Dict, Any, Tuple
+from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
 from app.services.observation import scoped
 from sqlalchemy import or_, desc
@@ -46,6 +46,29 @@ class AlertService:
         return alert
 
     @staticmethod
+    def matching_alerts(db: Session, *, severity=None, status=None, attack_type=None,
+                        search=None, source=None, hours=None):
+        query = scoped(db.query(Alert), Alert, source, hours)
+
+        if severity:
+            query = query.filter(Alert.severity == severity)
+        if status:
+            query = query.filter(Alert.status == status)
+        if attack_type:
+            query = query.filter(Alert.attack_type == attack_type)
+        if search:
+            query = query.filter(
+                or_(
+                    Alert.source_ip.contains(search, autoescape=True),
+                    Alert.destination_ip.contains(search, autoescape=True),
+                    Alert.attack_type.contains(search, autoescape=True),
+                    Alert.protocol.contains(search, autoescape=True)
+                )
+            )
+
+        return query
+
+    @staticmethod
     def get_alerts(
         db: Session,
         severity: Optional[str] = None,
@@ -56,25 +79,10 @@ class AlertService:
         limit: int = 50,
         source=None, hours=None
     ) -> Tuple[List[Alert], int]:
-        query = scoped(db.query(Alert), Alert, source, hours)
-
-        if severity:
-            query = query.filter(Alert.severity == severity)
-        if status:
-            query = query.filter(Alert.status == status)
-        if attack_type:
-            query = query.filter(Alert.attack_type == attack_type)
-        if search:
-            search_pattern = f"%{search}%"
-            query = query.filter(
-                or_(
-                    Alert.source_ip.like(search_pattern),
-                    Alert.destination_ip.like(search_pattern),
-                    Alert.attack_type.like(search_pattern),
-                    Alert.protocol.like(search_pattern)
-                )
-            )
-
+        query = AlertService.matching_alerts(
+            db, severity=severity, status=status, attack_type=attack_type,
+            search=search, source=source, hours=hours,
+        )
         total_count = query.count()
         alerts = query.order_by(desc(Alert.timestamp), desc(Alert.id)).offset((page - 1) * limit).limit(limit).all()
         return alerts, total_count

@@ -7,7 +7,8 @@ def initialize_schema(engine):
     # Preserve older records without guessing where their traffic came from.
     upgrades = {
         "traffic_flows": {"source": "VARCHAR(16) NOT NULL DEFAULT 'legacy'", "capture_features": "JSON",
-                          "model_loaded": "BOOLEAN", "degraded": "BOOLEAN"},
+                          "model_loaded": "BOOLEAN", "degraded": "BOOLEAN",
+                          "detection_method": "VARCHAR(20)", "model_used": "VARCHAR(100)", "confidence": "FLOAT"},
         "alerts": {
             "source": "VARCHAR(16) NOT NULL DEFAULT 'legacy'",
             "model_loaded": "BOOLEAN", "degraded": "BOOLEAN",
@@ -26,6 +27,9 @@ def initialize_schema(engine):
                 if name not in existing:
                     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {definition}"))
             connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_source ON {table} (source)"))
+            if {"timestamp", "id"} <= existing:
+                connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_source_time_id "
+                                        f"ON {table} (source, timestamp, id)"))
         policy = AlertPolicy.__table__
         if connection.execute(policy.select().where(policy.c.id == 1)).first() is None:
             connection.execute(policy.insert().values(id=1, enabled=True, threshold=20))

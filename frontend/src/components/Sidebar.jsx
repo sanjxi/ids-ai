@@ -24,26 +24,26 @@ export default function Sidebar({ activeTab, setActiveTab, isMonitoring, monitor
   ];
 
   return (
-    <aside className="w-64 bg-[#0f172a] border-r border-slate-800 flex flex-col justify-between h-screen overflow-y-auto sticky top-0 z-30">
+    <aside className="w-64 bg-white border-r border-neutral-200 flex flex-col justify-between h-screen overflow-y-auto sticky top-0 z-30">
       <div>
         {/* Brand Header */}
-        <div className="p-5 flex items-center gap-3 border-b border-slate-800">
-          <div className="p-2.5 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl shadow-lg shadow-indigo-500/20">
-            <ShieldAlert className="w-6 h-6 text-white" />
+        <div className="p-5 flex items-center gap-3 border-b border-neutral-200">
+          <div className="p-2.5 rounded-xl border border-black">
+            <ShieldAlert className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="font-bold text-slate-100 text-lg tracking-wider">AI-NIDS</h1>
-            <p className="text-xs text-slate-400 font-medium">SOC Defense Platform</p>
+            <h1 className="font-bold text-lg tracking-wider">AI-NIDS</h1>
+            <p className="text-xs font-medium">SOC Defense Platform</p>
           </div>
         </div>
 
         {/* Live Status Pill */}
-        <div className="px-4 py-3 border-b border-slate-800/60 bg-slate-900/40">
+        <div className="px-4 py-3 border-b border-neutral-200 bg-white">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Monitor</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">Monitor</span>
             <div className="flex items-center gap-2">
-              <span className={`w-2 h-2 rounded-full ${isMonitoring ? 'bg-emerald-400 animate-ping' : 'bg-indigo-400'}`}></span>
-              <span className={`text-xs font-semibold ${isMonitoring ? 'text-emerald-400' : 'text-indigo-400'}`}>
+              <span className={`w-2 h-2 rounded-full ${isMonitoring ? 'bg-emerald-400 animate-ping' : 'bg-neutral-400'}`}></span>
+              <span className="text-xs font-semibold">
                 {isMonitoring ? (monitoringMode === 'demo' ? 'SIMULATION' : 'CAPTURING') : 'IDLE'}
               </span>
             </div>
@@ -58,14 +58,15 @@ export default function Sidebar({ activeTab, setActiveTab, isMonitoring, monitor
             return (
               <button
                 key={item.id}
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => setActiveTab(item.id)}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg font-medium text-sm transition-all duration-150 ${
                   isActive
-                    ? 'bg-gradient-to-r from-indigo-600/90 to-purple-600/90 text-white shadow-md shadow-indigo-600/20'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                    ? 'bg-neutral-100 font-semibold ring-1 ring-inset ring-neutral-300'
+                    : 'hover:bg-neutral-50'
                 }`}
               >
-                <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                <Icon className="w-4 h-4" />
                 <span>{item.label}</span>
               </button>
             );
@@ -74,8 +75,8 @@ export default function Sidebar({ activeTab, setActiveTab, isMonitoring, monitor
       </div>
 
       {/* Footer Info */}
-      <div className="p-4 border-t border-slate-800 bg-slate-950/40 text-xs text-slate-500">
-        <p className="font-semibold text-slate-400">Authorized Lab Use Only</p>
+      <div className="p-4 border-t border-neutral-200 bg-white text-xs">
+        <p className="font-semibold">Authorized Lab Use Only</p>
         <p className="mt-0.5">Defensive NIDS Engine v1.0.0</p>
       </div>
     </aside>

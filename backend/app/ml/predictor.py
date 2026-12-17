@@ -14,6 +14,7 @@ from app.services.risk_engine import RiskEngine
 
 logger = logging.getLogger(__name__)
 LOAD_ERRORS = (*ARTIFACT_ERRORS, XGBoostError)
+INFERENCE_ERRORS = (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError, XGBoostError)
 
 
 def flood_pattern(features):
@@ -125,58 +126,92 @@ class NIDSPredictor:
                 return {}
         return features
 
-    def classify(self, features):
-        flood = flood_pattern(features)
-        if flood in {"UDP Flood", "ICMP Flood", "SYN burst"}:
-            score, severity = RiskEngine.calculate_threat_score(flood, 0, features, detection_method="heuristic")
-            return Detection(flood, 0, score, severity, "heuristic", "Header rules", [], self.is_loaded, self.degraded)
-        data = self._model_data
-        measured = self.model_inputs(features)
-        if data and measured:
-            try:
-                names = data.get("feature_names", settings.FEATURE_NAMES)
-                if data.get("feature_contract") == "cic-payload-v2" and set(measured) != set(names):
-                    raise ValueError("Capture features disagree with the fitted model")
-                inputs = pd.DataFrame([[float(measured.get(name, 0)) for name in names]], columns=names)
-                model = data["model"]
-                name = data.get("model_name", type(model).__name__)
-                # The trainer fits logistic regression on scaled data and tree models on raw data.
-                if name == "Logistic Regression":
-                    inputs = data["scaler"].transform(inputs)
-                if hasattr(model, "predict_proba"):
-                    probabilities = np.asarray(model.predict_proba(inputs)[0], dtype=float)
-                    if not np.isfinite(probabilities).all() or np.any((probabilities < 0) | (probabilities > 1)):
-                        raise ValueError("Invalid model probabilities")
-                    column = int(probabilities.argmax())
-                    raw_label = model.classes_[column]
-                    confidence = float(probabilities[column])
-                else:
-                    raw_label = model.predict(inputs)[0]
-                    confidence = 0.0
-                labels = data.get("idx_to_label") or dict(enumerate(data.get("labels", [])))
-                if raw_label in labels:
-                    prediction = str(labels[raw_label])
-                elif isinstance(raw_label, str):
-                    prediction = raw_label
-                else:
-                    raise ValueError("Model class has no matching label")
-                if prediction.strip().casefold() in {"benign", "normal", "normal traffic", "benign traffic"}:
-                    prediction = "BENIGN"
-                importance = [{
-                    "feature": item["feature"], "value": float(measured.get(item["feature"], 0)),
-                    "importance": float(item["importance"]),
-                    "description": "Global importance measured during model training."
-                } for item in data.get("feature_importances", [])[:8]]
-                score, severity = RiskEngine.calculate_threat_score(prediction, confidence, features)
-                self._inference_failed = False
-                return Detection(prediction, confidence, score, severity, "model", name, importance, True, False)
-            except (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError, XGBoostError):
-                self._inference_failed = True
-                logger.exception("Model inference unavailable, applying header rules")
-        # A single flow cannot establish distributed activity, host scanning or failed logins.
+    def _rule_result(self, features, flood):
         prediction = flood or "BENIGN"
         score, severity = RiskEngine.calculate_threat_score(prediction, 0.0, features, detection_method="heuristic")
         return Detection(prediction, 0.0, score, severity, "heuristic", "Header rules", [], self.is_loaded, self.degraded)
+
+    @staticmethod
+    def _infer(data, measurements):
+        """Build one ordered feature matrix for the measured rows in a capture batch."""
+        names = data.get("feature_names", settings.FEATURE_NAMES)
+        if data.get("feature_contract") == "cic-payload-v2":
+            expected = set(names)
+            if any(row.keys() != expected for row in measurements):
+                raise ValueError("Capture features disagree with the fitted model")
+        inputs = pd.DataFrame([[float(row.get(key, 0)) for key in names] for row in measurements], columns=names)
+        model = data["model"]
+        if data.get("model_name") == "Logistic Regression":
+            inputs = data["scaler"].transform(inputs)
+        if not hasattr(model, "predict_proba"):
+            labels = model.predict(inputs)
+            if len(labels) != len(measurements):
+                raise ValueError("Unexpected prediction count")
+            return [(label, 0.0) for label in labels]
+        probabilities = np.asarray(model.predict_proba(inputs), dtype=float)
+        if probabilities.shape != (len(measurements), len(model.classes_)):
+            raise ValueError("Unexpected probability matrix shape")
+        if not np.isfinite(probabilities).all() or np.any((probabilities < 0) | (probabilities > 1)):
+            raise ValueError("Invalid model probabilities")
+        return [(model.classes_[col], float(row[col])) for row, col in zip(probabilities, probabilities.argmax(axis=1))]
+
+    @staticmethod
+    def _model_result(data, features, measured, raw_label, confidence, include_importance):
+        labels = data.get("idx_to_label") or dict(enumerate(data.get("labels", [])))
+        if raw_label in labels:
+            prediction = str(labels[raw_label])
+        elif isinstance(raw_label, str):
+            prediction = raw_label
+        else:
+            raise ValueError("Model class has no matching label")
+        if prediction.strip().casefold() in {"benign", "normal", "normal traffic", "benign traffic"}:
+            prediction = "BENIGN"
+        importance = [{
+            "feature": item["feature"], "value": float(measured.get(item["feature"], 0)),
+            "importance": float(item["importance"]),
+            "description": "Global importance measured during model training."
+        } for item in data.get("feature_importances", [])[:8]] if include_importance else []
+        score, severity = RiskEngine.calculate_threat_score(prediction, confidence, features)
+        name = data.get("model_name", type(data["model"]).__name__)
+        return Detection(prediction, confidence, score, severity, "model", name, importance, True, False)
+
+    def classify_batch(self, rows, *, include_importance=True):
+        """Keep rule matches in place and run one estimator call for the remaining flows."""
+        data = self._model_data
+        results = [None] * len(rows)
+        indices, measurements = [], []
+        for index, features in enumerate(rows):
+            flood = flood_pattern(features)
+            if flood in {"UDP Flood", "ICMP Flood", "SYN burst"}:
+                results[index] = self._rule_result(features, flood)
+                continue
+            measured = self.model_inputs(features) if data else None
+            if not measured:
+                results[index] = self._rule_result(features, flood)
+                continue
+            indices.append(index)
+            measurements.append(measured)
+        if indices:
+            try:
+                outputs = self._infer(data, measurements)
+                for index, measured, output in zip(indices, measurements, outputs, strict=True):
+                    results[index] = self._model_result(data, rows[index], measured, *output, include_importance)
+                self._inference_failed = False
+            except INFERENCE_ERRORS:
+                if len(indices) > 1:
+                    # Isolate an invalid row so it cannot suppress valid predictions alongside it.
+                    for index in indices:
+                        results[index] = self.classify_batch([rows[index]], include_importance=include_importance)[0]
+                    self._inference_failed = any(results[i].degraded for i in indices)
+                else:
+                    self._inference_failed = True
+                    logger.exception("Model inference unavailable, applying header rules")
+                    index = indices[0]
+                    results[index] = self._rule_result(rows[index], flood_pattern(rows[index]))
+        return results
+
+    def classify(self, features):
+        return self.classify_batch([features])[0]
 
     def predict_flow(self, features_dict):
         """Retain the original five-value interface for external callers."""

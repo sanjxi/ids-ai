@@ -14,8 +14,20 @@ from app.services.flow_service import FlowService
 
 
 class PCAPAnalyzer:
+    BATCH_SIZE = 256
+
+    @classmethod
+    def record_capture(cls, db, flows, source):
+        """Classify bounded batches and preserve the caller's transaction and flow order."""
+        for start in range(0, len(flows), cls.BATCH_SIZE):
+            batch = flows[start:start + cls.BATCH_SIZE]
+            rows = [{**flow, "protocol": flow["protocol_num"]} for flow in batch]
+            results = predictor.classify_batch(rows, include_importance=False)
+            for flow, result in zip(batch, results, strict=True):
+                yield cls.record_flow(db, flow, source, result=result)
+
     @staticmethod
-    def record_flow(db, flow, source, *, include_importance=False):
+    def record_flow(db, flow, source, *, include_importance=False, result=None):
         """Classify one observed flow and stage its records in the caller's transaction."""
         timestamp = datetime.fromtimestamp(flow["start_time"], timezone.utc)
         features = {**flow, "protocol": flow["protocol_num"]}
@@ -25,7 +37,7 @@ class PCAPAnalyzer:
             if (not predictor.is_loaded or not set(model_fields).issubset(predictor.model_inputs(features))
                     or features.get("failed_sign_ins", 0) >= 5):
                 result, reason = assess_manual_summary(db, features)
-        if reason is None:
+        if result is None:
             result = predictor.classify(features)
         evidence = NIDSExplainer.generate_explanation(result.prediction, result.confidence, features, result.detection_method)
         if reason:
@@ -45,6 +57,9 @@ class PCAPAnalyzer:
             db, **endpoints, **counts, **model_status, prediction=result.prediction, threat_score=result.threat_score,
             source=source, timestamp=timestamp, commit=False
         )
+        stored_flow.detection_method = result.detection_method
+        stored_flow.model_used = result.model_used
+        stored_flow.confidence = result.confidence if result.detection_method == "model" else None
         alert_generated = should_alert(db, result.prediction, result.threat_score)
         if source == "live":
             stored_flow.capture_features = {key: features[key] for key in settings.FEATURE_NAMES}
@@ -93,8 +108,7 @@ class PCAPAnalyzer:
             "protocol_distribution": {}, "severity_distribution": {}, "flows": []
         }
         try:
-            for flow in flows:
-                event = cls.record_flow(db, flow, "pcap")
+            for event in cls.record_capture(db, flows, "pcap"):
                 report["flows"].append(event)
                 pred = event["prediction"]
                 if pred in ("BENIGN", "Normal"):

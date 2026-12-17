@@ -619,10 +619,10 @@ In the first terminal, launch the API on its local port.
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8006
 ```
 
-The backend creates or upgrades its SQLite database on startup. The health response reports database and model status. [Check health](http://127.0.0.1:8001/api/health) · [Open API documentation](http://127.0.0.1:8001/docs)
+The backend creates or upgrades its SQLite database on startup. The health response reports database and model status. [Check health](http://127.0.0.1:8006/api/health) · [Open API documentation](http://127.0.0.1:8006/docs)
 
 ---
 
@@ -633,7 +633,7 @@ In the second terminal, install the locked packages on first use, then start Vit
 ```powershell
 cd frontend
 npm.cmd ci
-$env:VITE_API_BASE_URL = 'http://127.0.0.1:8001/api'
+$env:VITE_API_BASE_URL = 'http://127.0.0.1:8006/api'
 npm.cmd run dev -- --host 127.0.0.1 --port 3000 --strictPort
 ```
 
@@ -665,7 +665,7 @@ After the initial setup, use the backend and frontend launch commands above in t
 
 # 🔌 API Documentation
 
-Use the project's endpoint guide for investigation filters, alert settings, capture reports and monitoring messages. The running service also exposes an interactive request schema. [API guide](docs/api.md) · [Local Swagger UI](http://127.0.0.1:8001/docs)
+Use the project's endpoint guide for investigation filters, alert settings, capture reports and monitoring messages. The running service also exposes an interactive request schema. [API guide](docs/api.md) · [Local Swagger UI](http://127.0.0.1:8006/docs)
 
 ---
 

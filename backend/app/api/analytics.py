@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import func, desc
+from sqlalchemy import case, func, desc
 
 from app.database import get_db
 from app.models.alert import Alert
@@ -51,12 +51,14 @@ def get_analytics(db: Session = Depends(get_db)):
     )
 
     # Confidence Buckets
-    model_alerts = db.query(Alert).filter(Alert.detection_method == 'model', Alert.source != 'demo')
+    bucket = case((Alert.confidence >= .9, 0), (Alert.confidence >= .8, 1),
+                  (Alert.confidence >= .7, 2), else_=3)
+    counts = dict(db.query(bucket, func.count(Alert.id)).filter(
+        Alert.detection_method == 'model', Alert.source != 'demo'
+    ).group_by(bucket).all())
     confidence_histogram = [
-        {"range": "90% - 100%", "count": model_alerts.filter(Alert.confidence >= 0.90).count()},
-        {"range": "80% - 89%", "count": model_alerts.filter(Alert.confidence >= 0.80, Alert.confidence < 0.90).count()},
-        {"range": "70% - 79%", "count": model_alerts.filter(Alert.confidence >= 0.70, Alert.confidence < 0.80).count()},
-        {"range": "Below 70%", "count": model_alerts.filter(Alert.confidence < 0.70).count()}
+        {"range": label, "count": counts.get(index, 0)}
+        for index, label in enumerate(("90% - 100%", "80% - 89%", "70% - 79%", "Below 70%"))
     ]
 
     return {
