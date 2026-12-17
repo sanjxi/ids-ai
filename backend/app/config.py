@@ -1,9 +1,16 @@
 import os
 from pathlib import Path
+from typing import Literal
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+class APIKeyRecord(BaseModel):
+    role: Literal["admin", "analyst"]
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "AI-Powered Network Intrusion Detection System"
@@ -14,6 +21,16 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     SEED_DEMO_DATA: bool = False
+    API_KEYS: dict[str, APIKeyRecord] = {}
+
+    @field_validator("API_KEYS")
+    @classmethod
+    def distinct_keys(cls, records):
+        if any(not name.strip() or len(name) > 100 for name in records):
+            raise ValueError("API key owners need a name of 1 to 100 characters")
+        if len({record.sha256 for record in records.values()}) != len(records):
+            raise ValueError("API keys must be unique")
+        return records
     
     # Paths
     UPLOAD_DIR: Path = BACKEND_DIR / "uploads"

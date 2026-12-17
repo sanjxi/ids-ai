@@ -10,6 +10,35 @@ const api = axios.create({
   },
 });
 
+// Retain the credential only for this page lifetime.
+let credential = '';
+export const monitorProtocols = () => ['ids-ai', 'key.' + credential];
+export const signOut = () => { credential = ''; };
+export async function signIn(key) {
+  const {data} = await api.get('/me', {headers: {'X-API-Key': key}});
+  credential = key;
+  return data;
+}
+api.interceptors.request.use(config => {
+  if (credential && config.url !== '/health') config.headers.set('X-API-Key', credential);
+  return config;
+});
+api.interceptors.response.use(response => response, error => {
+  if (error.response?.status === 401 && credential === error.config?.headers?.get('X-API-Key')) {
+    window.dispatchEvent(new Event('ids-session-expired'));
+  }
+  return Promise.reject(error);
+});
+
+export async function downloadCsv(path, filename, params) {
+  const response = await api.get(path, {params, responseType: 'blob'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(response.data);
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 export const fetchHealth = async (signal) => {
   const res = await api.get('/health', {signal});
   return res.data;

@@ -15,6 +15,7 @@ from app.network.live_capture import HeaderCapture, capture_interfaces
 from app.network.pcap_analyzer import PCAPAnalyzer
 
 router = APIRouter()
+stream_router = APIRouter()
 logger = logging.getLogger(__name__)
 WINDOW_SECONDS = 3
 SESSION_SECONDS = 15 * 60
@@ -130,12 +131,12 @@ async def _run_stream(websocket, mode, capture, history):
         await _message(websocket, "MONITOR_STATUS", mode=mode, state="complete", detail="The 15-minute session has ended.")
 
 
-@router.websocket("/ws/monitoring")
+@stream_router.websocket("/ws/monitoring")
 async def websocket_monitoring_endpoint(websocket: WebSocket):
     if not _local_request(websocket):
         await websocket.close(code=1008)
         return
-    await websocket.accept()
+    await websocket.accept(subprotocol="ids-ai" if "ids-ai" in websocket.scope.get("subprotocols", []) else None)
     mode = websocket.query_params.get("mode", "demo")
     capture = None
     reserved = None

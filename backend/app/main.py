@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.database import engine, SessionLocal
 from app.schema_upgrade import initialize_schema
-from app.api import api_router
+from app.api import api_router, public_router
 from app.utils.seeder import seed_database_if_empty
 
 # Initialize SQLAlchemy Tables
@@ -47,6 +47,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 # Include API Router
 app.include_router(api_router, prefix=settings.API_PREFIX)
+app.include_router(public_router, prefix=settings.API_PREFIX)
 
 @app.get("/")
 def root():

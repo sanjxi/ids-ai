@@ -47,7 +47,7 @@ function ConfirmDeletion({ pending, filtered, deleting, onCancel, onConfirm }) {
   </dialog>;
 }
 
-function AlertResults({ source, hours, severity, status, attackType, search, refresh, onSelectAlert, selectedId, onChanged }) {
+function AlertResults({ canDelete, source, hours, severity, status, attackType, search, refresh, onSelectAlert, selectedId, onChanged }) {
   const [page, setPage] = useState(1);
   const [result, setResult] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -133,10 +133,10 @@ function AlertResults({ source, hours, severity, status, attackType, search, ref
     <div className="flex flex-wrap items-center gap-3 p-4">
       <h2 className="font-semibold">Matching alerts</h2>
       {result && !failed && <span className="text-sm">{result.total.toLocaleString()} total</span>}
-      <button type="button" onClick={previewMatches} disabled={busy || failed || !result?.total}
+      {canDelete && <button type="button" onClick={previewMatches} disabled={busy || failed || !result?.total}
         className="ml-auto inline-flex items-center gap-2 rounded-lg border border-rose-700 px-3 py-1.5 text-sm hover:enabled:bg-rose-50 disabled:opacity-50">
         <Trash2 size={15} aria-hidden="true" />{busy && !pending ? 'Checking alerts…' : 'Delete matching alerts'}
-      </button>
+      </button>}
     </div>
     {pending && <ConfirmDeletion pending={pending} filtered={Object.values(filters).some(Boolean)}
       deleting={busy} onCancel={() => setPending(null)} onConfirm={confirmDeletion} />}
@@ -147,7 +147,7 @@ function AlertResults({ source, hours, severity, status, attackType, search, ref
     </p> : !result ? <p role="status" className="px-4 pb-4 text-sm">Loading alerts…</p>
       : <>
         <AlertTable alerts={result.items} onSelectAlert={onSelectAlert} emptyMessage="No alerts match these filters."
-          deleting={busy} onDelete={alert => setPending({alert})} />
+          deleting={busy} onDelete={canDelete ? alert => setPending({alert}) : undefined} />
         {result.total_pages > 1 && <nav aria-label="Alert list pages" className="flex items-center justify-between gap-2 border-t border-neutral-200 p-4 text-xs">
           <button disabled={page <= 1} onClick={() => goToPage(page - 1)} className="rounded border border-neutral-400 px-3 py-1.5 disabled:opacity-40">Previous</button>
           <span>Page {page} of {result.total_pages}</span>
@@ -159,7 +159,7 @@ function AlertResults({ source, hours, severity, status, attackType, search, ref
 
 export default function AlertsPage({
   search = '', selectedAlert, onSelectAlert, attackTypes = [], initialAttackType = '',
-  initialSource = '', initialHours = '', refreshKey, sessionAlerts = 0, onChanged,
+  initialSource = '', initialHours = '', refreshKey, sessionAlerts = 0, onChanged, canDelete,
 }) {
   const [source, setSource] = useState(initialSource);
   const [hours, setHours] = useState(initialHours);
@@ -182,7 +182,7 @@ export default function AlertsPage({
         <SelectFilter label="Status" value={status} onChange={setStatus} options={filterOptions('All statuses', statuses)} />
       </div>
       <AlertResults key={JSON.stringify(filters)} {...filters} refresh={`${refreshKey}-${sessionAlerts}`} onSelectAlert={onSelectAlert}
-        selectedId={selectedAlert?.id} onChanged={onChanged} />
+        selectedId={selectedAlert?.id} onChanged={onChanged} canDelete={canDelete} />
     </div>
   );
 }

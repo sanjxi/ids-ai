@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { API_BASE_URL, deleteTrafficFlow, deleteTrafficHistory, fetchLiveTimeline, fetchTrafficFlows } from '../services/api';
+import { downloadCsv, deleteTrafficFlow, deleteTrafficHistory, fetchLiveTimeline, fetchTrafficFlows } from '../services/api';
 import { BarChart, Bar, CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts';
 import { SelectFilter, SourceFilter, TimeFilter } from '../components/InvestigationFilters';
 import { classificationText, confidenceText, detectorName, endpoint, errorMessage, formatTime, sourceName } from '../components/investigation';
@@ -13,6 +13,7 @@ function LiveActivity({liveCount, historyVersion}) {
   const [recent, setRecent] = useState([]);
   const [failed, setFailed] = useState(false);
   const [metric, setMetric] = useState('flows');
+  const [exportError, setExportError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     let timer;
@@ -60,7 +61,11 @@ function LiveActivity({liveCount, historyVersion}) {
     </table></div> : <p className="text-sm">No live flows have been recorded yet.</p>)}
     <details><summary className="cursor-pointer text-sm">Use live flows for ML training</summary>
       <p className="my-2 text-sm">Export up to 5,000 recent live records with retained measurements. Fill the label column using verified evidence and remove unreviewed rows before training. Flow IDs match the table below.</p>
-      <a className="text-sm underline" href={API_BASE_URL + '/traffic/live/training.csv'}>Download training CSV</a>
+      <button className="text-sm underline" onClick={() => {
+        setExportError(false);
+        downloadCsv('/traffic/live/training.csv', 'live-flows.csv').catch(() => setExportError(true));
+      }}>Download training CSV</button>
+      {exportError && <p role="alert">Could not download the training data.</p>}
     </details>
   </section>;
 }

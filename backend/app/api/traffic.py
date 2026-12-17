@@ -12,19 +12,22 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services.observation import ObservationSource
 from app.services.flow_service import FlowService
+from app.models.audit import audit
+from app.security import audited_db
 
 router = APIRouter()
 
 
 @router.delete("/traffic")
-def delete_traffic_history(db: Session = Depends(get_db)):
+def delete_traffic_history(db: Session = Depends(audited_db)):
     removed = db.query(TrafficFlow).delete(synchronize_session=False)
+    audit(db, "traffic.delete_all", {}, removed)
     db.commit()
     return {"deleted": removed}
 
 
 @router.delete("/traffic/{flow_id}", status_code=204)
-def delete_traffic_flow(flow_id: int, timestamp: datetime, db: Session = Depends(get_db)):
+def delete_traffic_flow(flow_id: int, timestamp: datetime, db: Session = Depends(audited_db)):
     if timestamp.tzinfo is None:
         raise HTTPException(422, "Include the flow timestamp with its timezone.")
     observed = timestamp.astimezone(timezone.utc).replace(tzinfo=None)
@@ -33,6 +36,7 @@ def delete_traffic_flow(flow_id: int, timestamp: datetime, db: Session = Depends
     ).delete(synchronize_session=False)
     if not removed:
         raise HTTPException(404, "This flow is no longer in history.")
+    audit(db, "traffic.delete", {"id": flow_id, "timestamp": timestamp.isoformat()}, 1)
     db.commit()
     return Response(status_code=204)
 

@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from app.services.observation import scoped
 from sqlalchemy import or_, desc
 from app.models.alert import Alert
+from app.models.audit import audit
 
 class AlertService:
     @staticmethod
@@ -96,6 +97,7 @@ class AlertService:
         alert = db.query(Alert).filter(Alert.id == alert_id).first()
         if not alert:
             return None
+        audit(db, "alerts.status", {"id": alert_id, "from": alert.status, "to": new_status}, 1)
         alert.status = new_status
         db.commit()
         db.refresh(alert)
