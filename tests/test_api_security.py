@@ -105,3 +105,16 @@ def test_traffic_deletions_are_audited(client):
     assert api.delete(f"/api/traffic/{row['id']}", headers=ADMIN, params={"timestamp": row["timestamp"]}).status_code == 204
     assert api.delete("/api/traffic", headers=ADMIN).json() == {"deleted": 0}
     assert [(a.who, a.count) for a in db.query(AuditLog).order_by(AuditLog.id)] == [("sam", 1), ("sam", 0)]
+
+
+def test_errors_have_traceable_id_and_no_exception_details(client, monkeypatch, caplog):
+    api, _ = client
+    def fail(*args, **kwargs):
+        raise RuntimeError("internal query failure")
+    monkeypatch.setattr(AlertService, "get_alerts", fail)
+    response = api.get("/api/alerts", headers=ANALYST)
+    assert response.status_code == 500
+    request_id = response.headers["X-Request-ID"]
+    assert response.json() == {"detail": "An internal server error occurred.", "request_id": request_id}
+    assert request_id in caplog.text and "internal query failure" in caplog.text
+    assert api.get("/api/health").headers["X-Request-ID"] != request_id

@@ -17,6 +17,15 @@ def test_risk_engine_benign():
     assert score <= 20.0
     assert severity == "Normal"
 
+
+@pytest.mark.parametrize("field", ["syn_flag_cnt", "ack_flag_cnt", "rst_flag_cnt"])
+@pytest.mark.parametrize("value", [None, float("nan"), float("inf"), "bad"])
+def test_missing_flags_do_not_count_as_observed_zero(field, value):
+    flags = dict(syn_flag_cnt=20, ack_flag_cnt=0, rst_flag_cnt=9)
+    flags.pop(field)
+    baseline = RiskEngine.calculate_threat_score("Port Scan", .7, flags)
+    assert RiskEngine.calculate_threat_score("Port Scan", .7, {**flags, field: value}) == baseline
+
 def test_risk_engine_ddos():
     feats = {"packet_rate": 1500, "destination_port": 80, "syn_flag_cnt": 20, "ack_flag_cnt": 0}
     score, severity = RiskEngine.calculate_threat_score("DDoS", 0.95, feats)

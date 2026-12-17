@@ -1,5 +1,14 @@
 from typing import Dict, Any, Tuple
 
+
+def flag_count(value):
+    """A missing measurement is distinct from an observed zero."""
+    try:
+        count = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return count if count >= 0 else None
+
 class RiskEngine:
     """
     Project-defined Risk Scoring Engine (0-100)
@@ -74,10 +83,10 @@ class RiskEngine:
             score += 5.0
 
         # Heuristic 3: TCP Flag anomalies (e.g. SYN flood without ACK or FIN/RST floods)
-        syn_cnt = int(features.get("syn_flag_cnt", 0))
-        ack_cnt = int(features.get("ack_flag_cnt", 0))
-        rst_cnt = int(features.get("rst_flag_cnt", 0))
-        if syn_cnt > 10 and "ack_flag_cnt" in features and ack_cnt == 0:
+        syn_cnt = flag_count(features.get("syn_flag_cnt")) or 0
+        ack_cnt = flag_count(features.get("ack_flag_cnt"))
+        rst_cnt = flag_count(features.get("rst_flag_cnt")) or 0
+        if syn_cnt > 10 and ack_cnt == 0:
             score += 10.0
         if rst_cnt > 5:
             score += 5.0

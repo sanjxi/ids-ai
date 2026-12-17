@@ -1,3 +1,6 @@
+import logging
+from uuid import uuid4
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -33,16 +36,26 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global Exception Handler to prevent exposing raw stack traces to users
+logger = logging.getLogger(__name__)
+
+
+@app.middleware("http")
+async def request_identifier(request: Request, call_next):
+    request.state.request_id = uuid4().hex
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request.state.request_id
+    return response
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    print(f"[Unhandled Error] Path: {request.url.path} | Error: {str(exc)}")
+    request_id = request.state.request_id
+    logger.exception("Request failed id=%s method=%s path=%s", request_id, request.method, request.url.path,
+                     exc_info=exc)
     return JSONResponse(
         status_code=500,
-        content={
-            "detail": "An internal server error occurred. Please check system logs.",
-            "error_type": exc.__class__.__name__
-        }
+        headers={"X-Request-ID": request_id},
+        content={"detail": "An internal server error occurred.", "request_id": request_id},
     )
 
 # Include API Router
