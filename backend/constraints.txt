@@ -22,7 +22,7 @@ python-dotenv==1.2.4
 python-multipart==0.0.34
 pyyaml==6.0.4
 scapy==2.8.0
-scikit-learn==1.9.1
+scikit-learn==1.10.0
 scipy==1.18.1
 sqlalchemy==2.1.9
 starlette==1.10.0
