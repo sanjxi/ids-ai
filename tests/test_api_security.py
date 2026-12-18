@@ -118,3 +118,41 @@ def test_errors_have_traceable_id_and_no_exception_details(client, monkeypatch, 
     assert response.json() == {"detail": "An internal server error occurred.", "request_id": request_id}
     assert request_id in caplog.text and "internal query failure" in caplog.text
     assert api.get("/api/health").headers["X-Request-ID"] != request_id
+
+
+def test_alert_window_csv_and_changed_count(client, monkeypatch):
+    import csv
+    import io
+    from datetime import datetime, timedelta, timezone
+    from app.models.alert import Alert
+
+    api, db = client
+    monkeypatch.setattr(settings, "ALERT_GROUP_SECONDS", 10)
+    start = datetime.now(timezone.utc)
+    def record(offset, **changes):
+        fields = dict(timestamp=start + timedelta(seconds=offset), source="live",
+                      source_ip="192.0.2.1", destination_ip="192.0.2.2", protocol="TCP",
+                      source_port=12345, destination_port=443, attack_type="SYN burst",
+                      confidence=0, severity="High", threat_score=80, shap=None, detection_method="heuristic")
+        result = AlertService.record_detection(db, **{**fields, **changes})
+        db.commit()
+        return result
+    assert record(0)
+    preview = api.get("/api/alerts/deletion-preview", headers=ADMIN).json()
+    assert not record(0, destination_port=80, threat_score=70)
+    assert api.delete("/api/alerts", headers=ADMIN, params=preview).status_code == 409
+    assert not record(10)
+    assert record(21)
+    assert record(22, source="demo")
+    assert record(22, attack_type="DoS")
+    assert record(22, source_ip="192.0.2.3")
+    assert record(22, destination_ip="192.0.2.5")
+    first = db.get(Alert, 1).to_dict()
+    assert first["count"] == 3 and first["mitre"]["id"] == "T1498.001"
+    assert first["first_seen"] != first["last_seen"]
+    response = api.get("/api/alerts/export.csv?source=live&attack_type=SYN%20burst", headers=ANALYST)
+    rows = list(csv.DictReader(io.StringIO(response.text)))
+    assert len(rows) == 4 and rows[-1]["count"] == "3"
+    assert rows[-1]["confidence"] == "" and rows[-1]["mitre_id"] == "T1498.001"
+    monkeypatch.setattr(settings, "ALERT_GROUP_SECONDS", 0)
+    assert record(22)

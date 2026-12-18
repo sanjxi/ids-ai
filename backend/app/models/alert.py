@@ -1,6 +1,7 @@
 from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime
 from app.database import Base
 from app.services.observation import utc_now, utc_string
+from app.services.attack_reference import attack_reference
 from sqlalchemy import JSON
 
 class Alert(Base):
@@ -25,11 +26,19 @@ class Alert(Base):
     detection_method = Column(String(20))
     model_used = Column(String(100))
     evidence = Column(JSON)
+    occurrences = Column(Integer, nullable=False, server_default="1")
+    first_seen = Column(DateTime)
+    shap = Column(JSON(none_as_null=True))
 
     def to_dict(self):
         return {
             "id": self.id,
             "timestamp": utc_string(self.timestamp),
+            "first_seen": utc_string(self.first_seen or self.timestamp),
+            "last_seen": utc_string(self.timestamp),
+            "count": self.occurrences,
+            "shap": self.shap,
+            "mitre": attack_reference(self.attack_type),
             "source": self.source,
             "model_loaded": self.model_loaded,
             "degraded": self.degraded,

@@ -95,6 +95,9 @@ class SummaryEstimate(BaseModel):
 class PredictionResponse(BaseModel):
     summary_estimate: SummaryEstimate | None = None
     alert_generated: bool
+    alert_created: bool
+    shap: dict | None
+    mitre: dict | None
     prediction: str
     confidence: float
     threat_score: float

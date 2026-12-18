@@ -10,6 +10,7 @@ from app.config import settings
 from app.calibration import predict_calibrated
 from app.cic_features import capture_inputs, capture_quality, cic_inputs
 from app.ml.artifacts import ARTIFACT_ERRORS, load_verified
+from app.ml.contributions import explain_batch
 from app.services.risk_engine import RiskEngine
 
 
@@ -49,6 +50,7 @@ class Detection:
     feature_importance: list
     model_loaded: bool
     degraded: bool
+    shap: dict | None = None
 
 
 class NIDSPredictor:
@@ -195,8 +197,10 @@ class NIDSPredictor:
         if indices:
             try:
                 outputs = self._infer(data, measurements)
-                for index, measured, output in zip(indices, measurements, outputs, strict=True):
+                explanations = explain_batch(data, measurements, outputs)
+                for index, measured, output, shap in zip(indices, measurements, outputs, explanations, strict=True):
                     results[index] = self._model_result(data, rows[index], measured, *output, include_importance)
+                    results[index].shap = shap
                 self._inference_failed = False
             except INFERENCE_ERRORS:
                 if len(indices) > 1:

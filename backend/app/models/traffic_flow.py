@@ -1,6 +1,7 @@
 from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, JSON
 from app.database import Base
 from app.services.observation import utc_now, utc_string
+from app.services.attack_reference import attack_reference
 
 class TrafficFlow(Base):
     __tablename__ = "traffic_flows"
@@ -23,6 +24,7 @@ class TrafficFlow(Base):
     detection_method = Column(String(20))
     model_used = Column(String(100))
     confidence = Column(Float)
+    shap = Column(JSON(none_as_null=True))
     source = Column(String(16), nullable=False, server_default="legacy", index=True)
     capture_features = Column(JSON(none_as_null=True), nullable=True)
 
@@ -45,5 +47,7 @@ class TrafficFlow(Base):
             "packet_count": self.packet_count,
             "byte_count": self.byte_count,
             "prediction": self.prediction,
+            "shap": self.shap,
+            "mitre": attack_reference(self.prediction),
             "threat_score": round(self.threat_score, 1)
         }

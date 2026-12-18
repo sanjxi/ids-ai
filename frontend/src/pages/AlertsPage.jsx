@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { deleteAlert, deleteMatchingAlerts, fetchAlerts, previewAlertDeletion } from '../services/api';
+import { deleteAlert, deleteMatchingAlerts, downloadCsv, fetchAlerts, previewAlertDeletion } from '../services/api';
 import AlertDetail from '../components/AlertDetail';
 import AlertTable from '../components/AlertTable';
 import { SelectFilter, SourceFilter, TimeFilter } from '../components/InvestigationFilters';
@@ -132,6 +132,11 @@ function AlertResults({ canDelete, source, hours, severity, status, attackType, 
   return <section aria-label="Filtered alert list" className="panel overflow-hidden rounded-xl">
     <div className="flex flex-wrap items-center gap-3 p-4">
       <h2 className="font-semibold">Matching alerts</h2>
+      <button type="button" className="text-sm underline" disabled={busy || failed || !result?.total}
+        onClick={() => {
+          setMessage('');
+          downloadCsv('/alerts/export.csv', 'alerts.csv', filters).catch(() => setMessage('Could not export matching alerts.'));
+        }}>Export CSV</button>
       {result && !failed && <span className="text-sm">{result.total.toLocaleString()} total</span>}
       {canDelete && <button type="button" onClick={previewMatches} disabled={busy || failed || !result?.total}
         className="ml-auto inline-flex items-center gap-2 rounded-lg border border-rose-700 px-3 py-1.5 text-sm hover:enabled:bg-rose-50 disabled:opacity-50">

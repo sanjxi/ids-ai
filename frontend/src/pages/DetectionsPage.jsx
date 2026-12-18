@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import FlowEvidence from '../components/FlowEvidence';
 import ContentDetection from '../components/ContentDetection';
 import { predictFlow } from '../services/api';
 import SeverityBadge from '../components/SeverityBadge';
@@ -109,7 +110,9 @@ export default function DetectionsPage({ onAnalyzed }) {
       {result && <section aria-live="polite" className="panel space-y-4 rounded-xl p-5">
         <p className="text-sm">Recorded flow assessment</p>
         <div className="flex items-center justify-between gap-3"><h2 className="text-2xl font-semibold">{classificationText(result)}</h2><SeverityBadge severity={result.severity} /></div>
-        <p className="text-sm">{result.alert_generated ? 'Alert saved in Attack investigations.' : 'No alert generated for this flow.'}</p>
+        <p className="text-sm">{result.alert_created ? 'Alert saved in Attack investigations.' :
+          result.alert_generated ? 'Added to an existing alert.' : 'No alert generated for this flow.'}</p>
+        <FlowEvidence item={result} />
         <p className="text-sm">{result.prediction === 'BENIGN' ? (result.detection_method === 'heuristic' ? 'The supplied measurements did not establish an attack.' : 'The model classified the submitted measurements as benign.') : categoryMeaning(result.prediction)}</p>
         <p className="text-xs">{formatTime(result.timestamp)} · {detectorName(result)} · Model confidence {confidenceText(result)}</p>
         <ThreatGauge score={result.threat_score} severity={result.severity} />

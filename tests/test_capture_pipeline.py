@@ -132,6 +132,27 @@ def test_live_activity_and_training_export(db):
     assert rows[0]["protocol"] == "17" and rows[0]["fwd_pkts_count"] == "1"
 
 
+def test_capture_tree_shap_reconstructs_selected_raw_margin(db):
+    import numpy as np
+    import xgboost as xgb
+    from app.services.attack_reference import TECHNIQUES
+
+    data = predictor._model_data
+    assert set(data["labels"]) <= TECHNIQUES.keys()
+    flow, = FlowExtractor.extract_flows([PacketParser.parse_header(packets()[1])])
+    event = PCAPAnalyzer.record_flow(db, flow, "live")
+    db.commit()
+    shap = db.query(TrafficFlow).one().to_dict()["shap"]
+    assert event["shap"] == shap
+    features = predictor.model_inputs({**flow, "protocol": flow["protocol_num"]})
+    names = data["feature_names"]
+    matrix = xgb.DMatrix(np.asarray([[features[k] for k in names]], dtype=float), feature_names=names)
+    margins = data["model"].get_booster().predict(matrix, output_margin=True)[0]
+    column = data["labels"].index(event["prediction"])
+    assert set(shap["contributions"]) == set(names)
+    assert shap["base"] + sum(shap["contributions"].values()) == pytest.approx(margins[column], abs=1e-4)
+
+
 def test_invalid_capture_rolls_back_and_cleans_temp(db, tmp_path, monkeypatch):
     path = tmp_path / "source.pcap"
     wrpcap(str(path), packets())

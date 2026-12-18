@@ -1,8 +1,11 @@
 from datetime import datetime
+import csv
+import io
 from hashlib import sha256
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
@@ -10,6 +13,7 @@ from app.database import get_db
 from app.services.observation import ObservationSource, utc_string
 from app.services.alert_service import AlertService
 from app.models.alert import Alert
+from app.services.attack_reference import attack_reference
 from app.models.audit import audit
 from app.security import admin_db, audited_db
 from app.schemas.alert import AlertUpdateStatus
@@ -46,18 +50,47 @@ def list_alerts(
     }
 
 
+@router.get("/alerts/export.csv")
+def export_alerts(filters: dict = Depends(alert_filters), db: Session = Depends(get_db)):
+    rows = (AlertService.matching_alerts(db, **filters)
+            .order_by(Alert.timestamp.desc(), Alert.id.desc()).yield_per(250))
+
+    def csv_rows():
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["id", "first_seen", "last_seen", "count", "source", "source_ip", "destination_ip",
+                         "source_port", "destination_port", "protocol", "attack_type", "severity", "status",
+                         "threat_score", "detection_method", "confidence", "mitre_id"])
+        for row in rows:
+            values = [row.id, utc_string(row.first_seen or row.timestamp), utc_string(row.timestamp),
+                      row.occurrences, row.source, row.source_ip, row.destination_ip, row.source_port,
+                      row.destination_port, row.protocol, row.attack_type, row.severity, row.status, row.threat_score,
+                      row.detection_method, row.confidence if row.detection_method == "model" else None,
+                      (attack_reference(row.attack_type) or {}).get("id")]
+            writer.writerow(["'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@"))
+                             else v for v in values])
+            if output.tell() >= 65536:
+                yield output.getvalue()
+                output.seek(0)
+                output.truncate()
+        yield output.getvalue()
+
+    return StreamingResponse(csv_rows(), media_type="text/csv",
+                             headers={"Content-Disposition": 'attachment; filename="alerts.csv"'})
+
+
 def selection_digest(rows):
     # SQLite can reuse a deleted ID. Include the observation time in each identity.
     digest = sha256()
-    for identifier, timestamp, status in sorted(rows):
-        digest.update(f"{identifier}:{timestamp}:{status}\n".encode())
+    for identifier, timestamp, status, occurrences in sorted(rows):
+        digest.update(f"{identifier}:{timestamp}:{status}:{occurrences}\n".encode())
     return digest.hexdigest()
 
 
 @router.get("/alerts/deletion-preview")
 def preview_alert_deletion(filters: dict = Depends(alert_filters), db: Session = Depends(get_db)):
     matches = AlertService.matching_alerts(db, **filters)
-    rows = matches.with_entities(Alert.id, Alert.timestamp, Alert.status).all()
+    rows = matches.with_entities(Alert.id, Alert.timestamp, Alert.status, Alert.occurrences).all()
     return {"count": len(rows), "through_id": max((row.id for row in rows), default=0),
             "selection": selection_digest(rows)}
 
@@ -74,7 +107,7 @@ def delete_matching_alerts(
     # Check the exact rows affected by this statement before committing. A status
     # change, expiring time filter or concurrent deletion invalidates the preview.
     statement = delete(Alert).where(Alert.id.in_(matches.with_entities(Alert.id).statement))
-    removed = db.execute(statement.returning(Alert.id, Alert.timestamp, Alert.status),
+    removed = db.execute(statement.returning(Alert.id, Alert.timestamp, Alert.status, Alert.occurrences),
                          execution_options={"synchronize_session": False}).all()
     if selection_digest(removed) != selection:
         db.rollback()

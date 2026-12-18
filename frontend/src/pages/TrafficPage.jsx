@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import FlowEvidence from '../components/FlowEvidence';
 import { downloadCsv, deleteTrafficFlow, deleteTrafficHistory, fetchLiveTimeline, fetchTrafficFlows } from '../services/api';
 import { BarChart, Bar, CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts';
 import { SelectFilter, SourceFilter, TimeFilter } from '../components/InvestigationFilters';
@@ -176,6 +177,7 @@ function FlowResults({ source, hours, protocol, prediction, search, refreshKey, 
             <p>{flow.packet_count.toLocaleString()} packets · {flow.byte_count.toLocaleString()} bytes · {flow.duration} seconds</p>
             <p>Data source · {sourceName(flow.source)}</p>
             <p>Detector · {detectorName(flow)} · Model confidence {confidenceText(flow)}</p>
+            <FlowEvidence item={flow} />
           </td></tr>}
         </Fragment>)}</tbody>
       </table></div>}

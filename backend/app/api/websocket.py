@@ -88,7 +88,7 @@ def _record_window(headers, mode, history=None):
     alert_count = 0
     with SessionLocal.begin() as db:
         for event in PCAPAnalyzer.record_capture(db, flows, mode):
-            alert_count += int(event["alert_generated"])
+            alert_count += int(event["alert_created"])
             latest = event
     return {**latest, "batch_flow_count": len(flows), "batch_alert_count": alert_count}
 

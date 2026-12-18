@@ -8,13 +8,17 @@ def initialize_schema(engine):
     upgrades = {
         "traffic_flows": {"source": "VARCHAR(16) NOT NULL DEFAULT 'legacy'", "capture_features": "JSON",
                           "model_loaded": "BOOLEAN", "degraded": "BOOLEAN",
-                          "detection_method": "VARCHAR(20)", "model_used": "VARCHAR(100)", "confidence": "FLOAT"},
+                          "detection_method": "VARCHAR(20)", "model_used": "VARCHAR(100)", "confidence": "FLOAT",
+                          "shap": "JSON"},
         "alerts": {
             "source": "VARCHAR(16) NOT NULL DEFAULT 'legacy'",
             "model_loaded": "BOOLEAN", "degraded": "BOOLEAN",
             "detection_method": "VARCHAR(20)",
             "model_used": "VARCHAR(100)",
             "evidence": "JSON",
+            "occurrences": "INTEGER NOT NULL DEFAULT 1",
+            "first_seen": "TIMESTAMP",
+            "shap": "JSON",
         },
     }
     with engine.begin() as connection:
@@ -30,6 +34,9 @@ def initialize_schema(engine):
             if {"timestamp", "id"} <= existing:
                 connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_source_time_id "
                                         f"ON {table} (source, timestamp, id)"))
+            if table == "alerts" and {"timestamp", "source_ip", "destination_ip", "attack_type"} <= existing:
+                connection.execute(text("CREATE INDEX IF NOT EXISTS ix_alerts_group ON alerts "
+                                        "(source, source_ip, destination_ip, attack_type, timestamp)"))
         policy = AlertPolicy.__table__
         if connection.execute(policy.select().where(policy.c.id == 1)).first() is None:
             connection.execute(policy.insert().values(id=1, enabled=True, threshold=20))

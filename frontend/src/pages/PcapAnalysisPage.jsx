@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react';
+import FlowEvidence from '../components/FlowEvidence';
 import { analyzePcapFile } from '../services/api';
 import SeverityBadge from '../components/SeverityBadge';
 import { classificationText, confidenceText, detectorName, endpoint, errorMessage, formatTime } from '../components/investigation';
@@ -68,6 +69,7 @@ function CaptureReport({ report }) {
               <td className="p-3"><SeverityBadge severity={flow.severity} /></td>
               <td className="p-3">{flow.alert_generated ? 'Yes' : 'No'}</td>
             </tr>{selected === index && <tr><td colSpan={5} className="space-y-2 border-b border-neutral-400 bg-white p-4 text-sm">
+              <FlowEvidence item={flow} />
               <h4 className="font-semibold">Recorded evidence</h4>
               <p>{detectorName(flow)} · Model confidence {confidenceText(flow)} · Threat score {flow.threat_score} / 100</p>
               <p>{flow.packet_count.toLocaleString()} packets · {flow.byte_count.toLocaleString()} bytes · {flow.duration} seconds</p>

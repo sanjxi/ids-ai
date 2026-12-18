@@ -3,6 +3,7 @@ import { fetchAlertDetail, updateAlertStatus } from '../services/api';
 import SeverityBadge from './SeverityBadge';
 import AlertStatusBadge from './AlertStatusBadge';
 import { categoryMeaning, confidenceText, endpoint, formatTime, sourceName } from './investigation';
+import FlowEvidence from './FlowEvidence';
 
 const methodNames = { model: 'Machine learning model', heuristic: 'Detection rule', demo: 'Simulated demo' };
 
@@ -54,6 +55,7 @@ export default function AlertDetail({ id, refreshKey, onClose, onStatusChange })
     ['Detection method', [methodNames[alert.detection_method] || 'Unrecorded', alert.model_used].filter(Boolean).join(' · ')],
     ['Model confidence', confidenceText(alert)],
     ['Threat score', alert.threat_score == null ? 'Unavailable' : `${alert.threat_score} / 100`],
+    ['Occurrences', alert.count], ['First seen', formatTime(alert.first_seen)], ['Last seen', formatTime(alert.last_seen)],
   ] : [];
 
   return (
@@ -78,7 +80,8 @@ export default function AlertDetail({ id, refreshKey, onClose, onStatusChange })
               <dd className="mt-1 break-words font-medium">{value}</dd>
             </div>)}
           </dl>
-          <h3 className="font-semibold">Evidence for this alert</h3>
+          <h3 className="font-semibold">Evidence from the highest-risk flow</h3>
+          <FlowEvidence item={alert} />
           {alert.source === 'demo' && <p className="mt-2 text-sm">This event was generated for a demonstration.</p>}
           {(alert.source === 'legacy' || !alert.source) && <p className="mt-2 text-sm">This historical record has unknown provenance.</p>}
           {alert.evidence?.length > 0

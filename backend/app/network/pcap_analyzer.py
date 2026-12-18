@@ -11,6 +11,7 @@ from app.network.packet_parser import PacketParser
 from app.services.alert_policy import should_alert
 from app.services.alert_service import AlertService
 from app.services.flow_service import FlowService
+from app.services.attack_reference import attack_reference
 
 
 class PCAPAnalyzer:
@@ -60,15 +61,17 @@ class PCAPAnalyzer:
         stored_flow.detection_method = result.detection_method
         stored_flow.model_used = result.model_used
         stored_flow.confidence = result.confidence if result.detection_method == "model" else None
+        stored_flow.shap = result.shap
         alert_generated = should_alert(db, result.prediction, result.threat_score)
+        alert_created = False
         if source == "live":
             stored_flow.capture_features = {key: features[key] for key in settings.FEATURE_NAMES}
         if alert_generated:
-            AlertService.create_alert(
+            alert_created = AlertService.record_detection(
                 db, **endpoints, **model_status, attack_type=result.prediction, confidence=result.confidence,
                 threat_score=result.threat_score, severity=result.severity,
                 source=source, timestamp=timestamp, detection_method=result.detection_method,
-                model_used=result.model_used, evidence=evidence, commit=False
+                model_used=result.model_used, evidence=evidence, shap=result.shap
             )
         event = {
             **endpoints, **counts, "timestamp": timestamp.isoformat(), "source": source,
@@ -76,7 +79,8 @@ class PCAPAnalyzer:
             "threat_score": result.threat_score, "severity": result.severity, "explanation": evidence,
             "detection_method": result.detection_method, "model_used": result.model_used,
             **model_status,
-            "alert_generated": alert_generated
+            "alert_generated": alert_generated, "alert_created": alert_created,
+            "shap": result.shap, "mitre": attack_reference(result.prediction),
         }
         if include_importance:
             event["feature_importance"] = result.feature_importance
@@ -120,7 +124,7 @@ class PCAPAnalyzer:
                 for group, key in (("protocol_distribution", "protocol"), ("severity_distribution", "severity")):
                     counts = report[group]
                     counts[event[key]] = counts.get(event[key], 0) + 1
-                report["alerts_generated"] += int(event["alert_generated"])
+                report["alerts_generated"] += int(event["alert_created"])
                 if event["threat_score"] > report["overall_threat_score"]:
                     report["overall_threat_score"] = event["threat_score"]
                     report["overall_severity"] = event["severity"]

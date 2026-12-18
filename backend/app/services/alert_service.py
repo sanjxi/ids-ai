@@ -1,11 +1,46 @@
+from datetime import timedelta, timezone
 from typing import List, Optional, Tuple
+from app.config import settings
 from sqlalchemy.orm import Session
 from app.services.observation import scoped
-from sqlalchemy import or_, desc
+from sqlalchemy import or_, desc, func
 from app.models.alert import Alert
 from app.models.audit import audit
 
 class AlertService:
+    @staticmethod
+    def record_detection(db: Session, *, timestamp, source, shap, **fields) -> bool:
+        """Record an occurrence. Return True only when a new alert is opened."""
+        observed = timestamp.astimezone(timezone.utc).replace(tzinfo=None)
+        window = timedelta(seconds=settings.ALERT_GROUP_SECONDS)
+        endpoints = (fields["source_ip"], fields["destination_ip"])
+        alert = None
+        if window and "Unknown" not in endpoints:
+            # Persist the pending flow and any earlier group in this transaction before
+            # looking up its neighbours. SQLite serializes writers at this point.
+            db.flush()
+            alert = (db.query(Alert).filter(
+                Alert.source == source, Alert.source_ip == endpoints[0],
+                Alert.destination_ip == endpoints[1], Alert.attack_type == fields["attack_type"],
+                Alert.status.in_(["New", "Investigating"]),
+                Alert.timestamp >= observed - window,
+                func.coalesce(Alert.first_seen, Alert.timestamp) <= observed + window,
+            ).order_by(Alert.timestamp.desc(), Alert.id.desc()).with_for_update().first())
+        if alert is None:
+            alert = AlertService.create_alert(db, source=source, timestamp=observed, commit=False, **fields)
+            alert.first_seen = observed
+            alert.shap = shap
+            return True
+        alert.first_seen = min(alert.first_seen or alert.timestamp, observed)
+        alert.timestamp = max(alert.timestamp, observed)
+        alert.occurrences += 1
+        # Keep protocol, ports, evidence and SHAP from the same peak-risk flow.
+        if fields["threat_score"] >= alert.threat_score:
+            for key, value in fields.items():
+                setattr(alert, key, value)
+            alert.shap = shap
+        return False
+
     @staticmethod
     def create_alert(
         db: Session,

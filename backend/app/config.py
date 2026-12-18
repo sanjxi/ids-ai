@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     SEED_DEMO_DATA: bool = False
     API_KEYS: dict[str, APIKeyRecord] = {}
+    ALERT_GROUP_SECONDS: int = Field(300, ge=0, le=86400)
 
     @field_validator("API_KEYS")
     @classmethod

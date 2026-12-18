@@ -22,9 +22,10 @@ export default function AlertTable({ alerts, onSelectAlert, emptyMessage, onDele
                   className="rounded font-semibold underline decoration-neutral-500 underline-offset-4 hover:decoration-black focus-visible:outline-black">
                   {alert.attack_type}
                 </button>
-                <p className="mt-1.5">{sourceName(alert.source)}</p>
+                <p className="mt-1.5">{sourceName(alert.source)} · {alert.count} {alert.count === 1 ? 'event' : 'events'}</p>
               </td>
-              <td className="max-w-44 px-4 py-3">{formatTime(alert.timestamp)}</td>
+              <td className="max-w-48 px-4 py-3">{alert.count > 1 && <div>First · {formatTime(alert.first_seen)}</div>}
+                {alert.count > 1 && 'Last · '}{formatTime(alert.last_seen || alert.timestamp)}</td>
               <td className="px-4 py-3 font-mono">
                 <div>{endpoint(alert.source_ip, alert.source_port)}</div>
                 <div className="mt-1">→ {endpoint(alert.destination_ip, alert.destination_port)} {alert.protocol}</div>
