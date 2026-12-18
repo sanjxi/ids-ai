@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException, UploadFile
 from pydantic import ValidationError
-from scapy.all import ARP, Ether, IP, IPv6, PcapNgWriter, TCP, UDP, wrpcap
+from scapy.all import ARP, IP, TCP, UDP, Ether, IPv6, PcapNgWriter, wrpcap
 from scapy.layers.inet6 import IPv6ExtHdrDestOpt
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -80,9 +80,9 @@ def test_unidirectional_stats_and_idle_split():
 
 
 def test_live_tcp_history_preserves_window_counts_and_resets_at_close(db, monkeypatch):
+    from app.cic_features import capture_inputs
     from app.network.flow_extractor import LiveFlowHistory
     from sklearn.dummy import DummyClassifier
-    from app.cic_features import capture_inputs
 
     def packet(ts, flags, reverse=False):
         a, b = ("192.0.2.1", 50100), ("192.0.2.2", 80)
@@ -115,6 +115,7 @@ def test_live_tcp_history_preserves_window_counts_and_resets_at_close(db, monkey
 
 def test_live_activity_and_training_export(db):
     import csv
+
     from app.api.traffic import live_timeline, live_training_export
     header = PacketParser.parse_header(packets()[1])
     header["timestamp"] = datetime.now(timezone.utc).timestamp()

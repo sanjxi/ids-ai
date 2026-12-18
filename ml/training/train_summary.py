@@ -36,7 +36,7 @@ def demo_data():
         frames.append(pd.DataFrame(dict(zip(FIELDS, [
             rng.uniform(*duration, n), fwd, rev, (fwd + rev) * rng.integers(*sizes, n),
             rng.choice(ports, n), rng.choice(protocols, n),
-        ]))).assign(label=label))
+        ], strict=True))).assign(label=label))
     return pd.concat(frames, ignore_index=True)
 
 

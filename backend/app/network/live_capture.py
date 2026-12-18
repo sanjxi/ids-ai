@@ -2,10 +2,9 @@ from collections import deque
 from ipaddress import ip_address
 from threading import Event, Lock, Thread
 
+from app.network.packet_parser import PacketParser
 from scapy.all import conf, sniff
 from scapy.data import ETH_P_ALL
-
-from app.network.packet_parser import PacketParser
 
 
 def capture_interfaces():

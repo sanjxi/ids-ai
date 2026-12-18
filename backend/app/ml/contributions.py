@@ -4,7 +4,6 @@ import logging
 import numpy as np
 import xgboost as xgb
 
-
 logger = logging.getLogger(__name__)
 
 

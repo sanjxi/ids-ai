@@ -1,9 +1,8 @@
+from app.database import get_db
+from app.services.alert_policy import AlertPolicy
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-
-from app.database import get_db
-from app.services.alert_policy import AlertPolicy
 
 router = APIRouter()
 

@@ -8,15 +8,15 @@ import pandas as pd
 import pytest
 from sklearn.metrics import f1_score, precision_recall_fscore_support
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from app.config import settings
 from app.ml import artifacts
 from app.ml.predictor import NIDSPredictor
 from app.network.flow_extractor import FlowExtractor
 from app.services.risk_engine import RiskEngine
+
 from ml.training import prepare_cicids, train
 
 
@@ -162,9 +162,9 @@ def test_cicids_artifact_quality_when_dataset_available():
 
 
 def test_cic_training_and_capture_have_matching_features():
-    from scapy.all import Ether, IP, TCP, Raw
     from app.cic_features import cic_inputs
     from app.network.packet_parser import PacketParser
+    from scapy.all import IP, TCP, Ether, Raw
 
     frames = [Ether()/IP(src="192.0.2.1", dst="192.0.2.2")/TCP(sport=50000, dport=80, flags="S"),
               Ether()/IP(src="192.0.2.2", dst="192.0.2.1")/TCP(sport=80, dport=50000, flags="A")/Raw(b"1234567")]
@@ -187,9 +187,9 @@ def test_cic_training_and_capture_have_matching_features():
 
 
 def test_capture_v2_matches_reversed_cic_flow_and_sample_statistics(tmp_path):
-    from scapy.all import IP, TCP, Raw
     from app.cic_features import capture_inputs
     from app.network.packet_parser import PacketParser
+    from scapy.all import IP, TCP, Raw
 
     client, server = "192.0.2.1", "192.0.2.2"
     packets = [
@@ -197,7 +197,7 @@ def test_capture_v2_matches_reversed_cic_flow_and_sample_statistics(tmp_path):
         IP(src=client, dst=server)/TCP(sport=50100, dport=80, flags="A", window=1000)/Raw(b"123"),
         IP(src=server, dst=client)/TCP(sport=80, dport=50100, flags="A", window=1220)/Raw(b"12"),
     ]
-    for packet, time in zip(packets, [10, 10.125, 10.5]):
+    for packet, time in zip(packets, [10, 10.125, 10.5], strict=True):
         packet.time = time
     flow, = FlowExtractor.extract_flows(map(PacketParser.parse_header, packets))
     measured = capture_inputs(dict(flow, protocol=flow["protocol_num"]))
@@ -228,8 +228,8 @@ def test_short_web_flows_must_pass_independently(field, bad):
 
 
 def test_verified_model_with_failed_short_flow_scores_stays_inactive(tmp_path, monkeypatch):
-    from sklearn.dummy import DummyClassifier
     from app.model_store import publish_model
+    from sklearn.dummy import DummyClassifier
 
     web = {"support": 50, "precision": .7, "recall": .8}
     metrics = {"macro_f1": .85, "class_quality": {"failed": []}, "per_class": {"Web Attack": web},

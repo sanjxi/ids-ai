@@ -1,11 +1,13 @@
 from datetime import timedelta, timezone
 from typing import List, Optional, Tuple
+
 from app.config import settings
-from sqlalchemy.orm import Session
-from app.services.observation import scoped
-from sqlalchemy import or_, desc, func
 from app.models.alert import Alert
 from app.models.audit import audit
+from app.services.observation import scoped
+from sqlalchemy import desc, func, or_
+from sqlalchemy.orm import Session
+
 
 class AlertService:
     @staticmethod

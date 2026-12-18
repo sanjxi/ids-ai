@@ -1,6 +1,7 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, Text
 from app.database import Base
 from app.services.observation import utc_now
+from sqlalchemy import Column, DateTime, Float, Integer, String, Text
+
 
 class ModelMetadata(Base):
     __tablename__ = "model_metadata"

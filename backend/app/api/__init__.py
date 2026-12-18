@@ -1,16 +1,16 @@
-from fastapi import APIRouter, Depends
-from app.security import authenticate, authenticate_socket
-
-from app.api.health import router as health_router
-from app.api.settings import router as settings_router
-from app.api.dashboard import router as dashboard_router
 from app.api.alerts import router as alerts_router
-from app.api.predict import router as predict_router
-from app.api.analyze_pcap import router as analyze_pcap_router
-from app.api.traffic import router as traffic_router
 from app.api.analytics import router as analytics_router
+from app.api.analyze_pcap import router as analyze_pcap_router
+from app.api.dashboard import router as dashboard_router
+from app.api.health import router as health_router
 from app.api.models import router as models_router
-from app.api.websocket import router as ws_router, stream_router
+from app.api.predict import router as predict_router
+from app.api.settings import router as settings_router
+from app.api.traffic import router as traffic_router
+from app.api.websocket import router as ws_router
+from app.api.websocket import stream_router
+from app.security import authenticate, authenticate_socket
+from fastapi import APIRouter, Depends
 
 api_router = APIRouter(dependencies=[Depends(authenticate)])
 public_router = APIRouter()

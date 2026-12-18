@@ -124,6 +124,7 @@ def test_alert_window_csv_and_changed_count(client, monkeypatch):
     import csv
     import io
     from datetime import datetime, timedelta, timezone
+
     from app.models.alert import Alert
 
     api, db = client

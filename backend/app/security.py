@@ -3,12 +3,11 @@ from dataclasses import dataclass
 from hashlib import sha256
 from secrets import compare_digest
 
+from app.config import settings
+from app.database import get_db
 from fastapi import Depends, HTTPException, WebSocket, WebSocketException
 from fastapi.security import APIKeyHeader
 from sqlalchemy.orm import Session
-
-from app.config import settings
-from app.database import get_db
 
 key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 

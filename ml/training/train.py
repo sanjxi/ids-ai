@@ -1,31 +1,36 @@
-import os
 import argparse
 import json
+import os
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-from pathlib import Path
-from datetime import datetime, timezone
-
-from sklearn.preprocessing import StandardScaler
-from sklearn.isotonic import IsotonicRegression
-from sklearn.utils.class_weight import compute_sample_weight
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
-from xgboost import XGBClassifier
 from sklearn.metrics import (
-    accuracy_score, precision_score, recall_score, f1_score,
-    confusion_matrix, roc_auc_score, precision_recall_curve, precision_recall_fscore_support
+    accuracy_score,
+    confusion_matrix,
+    f1_score,
+    precision_recall_curve,
+    precision_recall_fscore_support,
+    precision_score,
+    recall_score,
+    roc_auc_score,
 )
+from sklearn.preprocessing import StandardScaler
+from sklearn.utils.class_weight import compute_sample_weight
+from xgboost import XGBClassifier
 
 # Project paths
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-if not __package__:  # Support python ml/training/train.py as well as python -m.
-    sys.path.insert(0, str(BASE_DIR))
-from backend.app.cic_features import capture_inputs, capture_quality, cic_inputs
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.app.calibration import predict_calibrated
+from backend.app.cic_features import capture_inputs, capture_quality, cic_inputs
 from backend.app.model_store import publish_model
 
+BASE_DIR = Path(__file__).resolve().parents[2]
 BACKEND_MODEL_DIR = BASE_DIR / "backend" / "models"
 SAVED_MODEL_DIR = BASE_DIR / "ml" / "saved_models"
 
@@ -83,7 +88,7 @@ def generate_synthetic_dataset(num_samples: int = 5000, seed: int = 42) -> pd.Da
         dst = int(rng.choice(service_ports))
         src = int(rng.integers(1024, 65536))
         # Draw directional packet populations before measuring their statistics.
-        def lengths(k):
+        def lengths(k, size=size):
             scale = size * rng.lognormal(0, .45)
             return np.clip(rng.lognormal(np.log(scale), rng.uniform(.25, 1.1), k), 40, 1514).astype(int)
 
@@ -219,8 +224,8 @@ def class_quality(truth, predictions, labels, min_support=20, recall_floor=.20):
     return {
         "min_support": min_support,
         "recall_floor": recall_floor,
-        "under_supported": [str(label) for label, count in zip(labels, support) if count < min_support],
-        "failed": [str(label) for label, count, r in zip(labels, support, recall)
+        "under_supported": [str(label) for label, count in zip(labels, support, strict=True) if count < min_support],
+        "failed": [str(label) for label, count, r in zip(labels, support, recall, strict=True)
                    if count >= min_support and r < recall_floor],
     }
 
@@ -377,7 +382,7 @@ def train_and_evaluate(dataset_path: str = None, report_path: Path = None):
     feature_importances = []
     if hasattr(best_model, "feature_importances_"):
         fi_vals = best_model.feature_importances_
-        for feat, val in zip(X.columns, fi_vals):
+        for feat, val in zip(X.columns, fi_vals, strict=True):
             feature_importances.append({"feature": feat, "importance": float(val)})
         feature_importances.sort(key=lambda x: x["importance"], reverse=True)
 

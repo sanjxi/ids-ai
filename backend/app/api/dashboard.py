@@ -1,11 +1,10 @@
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import case, func
-from sqlalchemy.orm import Session
-
 from app.database import get_db
 from app.models.alert import Alert
 from app.models.traffic_flow import TrafficFlow
 from app.services.observation import ObservationSource, scoped
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import case, func
+from sqlalchemy.orm import Session
 
 router = APIRouter()
 

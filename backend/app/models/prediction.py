@@ -1,7 +1,9 @@
 import json
-from sqlalchemy import Column, Integer, String, Float, DateTime, Text
+
 from app.database import Base
 from app.services.observation import utc_now
+from sqlalchemy import Column, DateTime, Float, Integer, String, Text
+
 
 class Prediction(Base):
     __tablename__ = "predictions"

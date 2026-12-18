@@ -5,7 +5,6 @@ import zlib
 from io import BytesIO
 
 import joblib
-
 from app.model_store import trusted_manifest, verified_bytes
 
 # Malformed pickles, unavailable estimator classes and incompatible model versions.

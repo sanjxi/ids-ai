@@ -1,8 +1,8 @@
-from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime
 from app.database import Base
-from app.services.observation import utc_now, utc_string
 from app.services.attack_reference import attack_reference
-from sqlalchemy import JSON
+from app.services.observation import utc_now, utc_string
+from sqlalchemy import JSON, Boolean, Column, DateTime, Float, Integer, String
+
 
 class Alert(Base):
     __tablename__ = "alerts"

@@ -1,18 +1,15 @@
 import logging
 from dataclasses import dataclass
 
-from xgboost.core import XGBoostError
-
 import numpy as np
 import pandas as pd
-
-from app.config import settings
 from app.calibration import predict_calibrated
 from app.cic_features import capture_inputs, capture_quality, cic_inputs
+from app.config import settings
 from app.ml.artifacts import ARTIFACT_ERRORS, load_verified
 from app.ml.contributions import explain_batch
 from app.services.risk_engine import RiskEngine
-
+from xgboost.core import XGBoostError
 
 logger = logging.getLogger(__name__)
 LOAD_ERRORS = (*ARTIFACT_ERRORS, XGBoostError)
@@ -156,7 +153,7 @@ class NIDSPredictor:
             raise ValueError("Unexpected probability matrix shape")
         duration = inputs["flow_duration"].to_numpy() if "calibration" in data else None
         probabilities, columns = predict_calibrated(data, probabilities, duration)
-        return [(model.classes_[col], float(row[col])) for row, col in zip(probabilities, columns)]
+        return [(model.classes_[col], float(row[col])) for row, col in zip(probabilities, columns, strict=True)]
 
     @staticmethod
     def _model_result(data, features, measured, raw_label, confidence, include_importance):

@@ -1,6 +1,6 @@
-from sqlalchemy import inspect, text
 from app.database import Base
 from app.services.alert_policy import AlertPolicy
+from sqlalchemy import inspect, text
 
 
 def initialize_schema(engine):

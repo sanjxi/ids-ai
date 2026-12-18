@@ -2,16 +2,16 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.ml.explainer import NIDSExplainer
-from app.ml.predictor import predictor
-from app.ml.manual_rules import assess_manual_summary
 from app.config import settings
+from app.ml.explainer import NIDSExplainer
+from app.ml.manual_rules import assess_manual_summary
+from app.ml.predictor import predictor
 from app.network.flow_extractor import FlowExtractor
 from app.network.packet_parser import PacketParser
 from app.services.alert_policy import should_alert
 from app.services.alert_service import AlertService
-from app.services.flow_service import FlowService
 from app.services.attack_reference import attack_reference
+from app.services.flow_service import FlowService
 
 
 class PCAPAnalyzer:

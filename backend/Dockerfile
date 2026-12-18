@@ -1,11 +1,11 @@
-FROM python:3.12-slim-bookworm AS builder
+FROM python:3.12-slim-trixie AS builder
 WORKDIR /build
 COPY requirements.txt constraints.txt ./
 RUN python -m venv /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
     && /opt/venv/bin/pip check
 
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.12-slim-trixie AS runtime
 ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -13,7 +13,7 @@ ENV PATH="/opt/venv/bin:${PATH}" \
 WORKDIR /app
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
-    && apt-get install -y --no-install-recommends libpcap0.8 libgomp1 \
+    && apt-get install -y --no-install-recommends libpcap0.8t64 libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 ids \
     && useradd --uid 10001 --gid ids --no-create-home --shell /usr/sbin/nologin ids \

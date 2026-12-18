@@ -6,7 +6,7 @@ from threading import Event
 from types import SimpleNamespace
 
 import pytest
-from scapy.all import Ether, IP, Raw, UDP
+from scapy.all import IP, UDP, Ether, Raw
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from starlette.websockets import WebSocket

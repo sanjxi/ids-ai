@@ -1,8 +1,10 @@
 from typing import List, Optional, Tuple
-from sqlalchemy.orm import Session, defer
+
+from app.models.traffic_flow import TrafficFlow
 from app.services.observation import scoped
 from sqlalchemy import desc, or_
-from app.models.traffic_flow import TrafficFlow
+from sqlalchemy.orm import Session, defer
+
 
 class FlowService:
     @staticmethod

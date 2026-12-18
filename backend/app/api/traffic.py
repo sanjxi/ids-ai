@@ -1,19 +1,19 @@
-from typing import Optional
 import csv
 import io
 from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from app.config import settings
+from app.database import get_db
+from app.models.audit import audit
+from app.models.traffic_flow import TrafficFlow
+from app.security import audited_db
+from app.services.flow_service import FlowService
+from app.services.observation import ObservationSource
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import func
-from app.config import settings
-from app.models.traffic_flow import TrafficFlow
-from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-
-from app.database import get_db
-from app.services.observation import ObservationSource
-from app.services.flow_service import FlowService
-from app.models.audit import audit
-from app.security import audited_db
 
 router = APIRouter()
 

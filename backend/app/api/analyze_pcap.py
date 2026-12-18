@@ -1,14 +1,12 @@
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy.orm import Session
-
 from app.config import settings
 from app.database import get_db
 from app.network.pcap_analyzer import PCAPAnalyzer
 from app.schemas.pcap import PcapAnalysisResponse
-
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy.orm import Session
 
 router = APIRouter()
 

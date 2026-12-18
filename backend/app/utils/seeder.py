@@ -1,9 +1,11 @@
 import random
 from datetime import datetime, timedelta, timezone
-from sqlalchemy.orm import Session
+
 from app.models.alert import Alert
 from app.models.traffic_flow import TrafficFlow
 from app.services.risk_engine import RiskEngine
+from sqlalchemy.orm import Session
+
 
 def seed_database_if_empty(db: Session):
     # Check if database already has data
@@ -22,7 +24,7 @@ def seed_database_if_empty(db: Session):
     protocols = ["TCP", "UDP", "ICMP"]
     attacks = ["BENIGN", "BENIGN", "BENIGN", "DoS", "DDoS", "Port Scan", "Brute Force", "Botnet"]
 
-    for i in range(150):
+    for _ in range(150):
         ts = now - timedelta(minutes=random.randint(1, 1440))
         src_ip = random.choice(sample_ips)
         dst_ip = random.choice(dest_ips)

@@ -1,5 +1,7 @@
-from typing import List, Dict, Any
+from typing import Any, Dict, List
+
 from pydantic import BaseModel
+
 
 class DashboardSummaryCards(BaseModel):
     total_traffic_bytes: int

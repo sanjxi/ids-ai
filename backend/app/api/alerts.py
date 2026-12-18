@@ -1,22 +1,21 @@
-from datetime import datetime
 import csv
 import io
+from datetime import datetime
 from hashlib import sha256
 from typing import Optional
 
+from app.database import get_db
+from app.models.alert import Alert
+from app.models.audit import audit
+from app.schemas.alert import AlertUpdateStatus
+from app.security import admin_db, audited_db
+from app.services.alert_service import AlertService
+from app.services.attack_reference import attack_reference
+from app.services.observation import ObservationSource, utc_string
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
-
-from app.database import get_db
-from app.services.observation import ObservationSource, utc_string
-from app.services.alert_service import AlertService
-from app.models.alert import Alert
-from app.services.attack_reference import attack_reference
-from app.models.audit import audit
-from app.security import admin_db, audited_db
-from app.schemas.alert import AlertUpdateStatus
 
 router = APIRouter()
 

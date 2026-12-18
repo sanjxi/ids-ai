@@ -5,14 +5,13 @@ import time
 from ipaddress import ip_address
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
-from starlette.websockets import WebSocketState
-
 from app.config import settings
 from app.database import SessionLocal
 from app.network.flow_extractor import FlowExtractor, LiveFlowHistory
 from app.network.live_capture import HeaderCapture, capture_interfaces
 from app.network.pcap_analyzer import PCAPAnalyzer
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
 
 router = APIRouter()
 stream_router = APIRouter()

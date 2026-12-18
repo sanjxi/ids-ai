@@ -1,15 +1,14 @@
 import logging
 from uuid import uuid4
 
+from app.api import api_router, public_router
+from app.config import settings
+from app.database import SessionLocal, engine
+from app.schema_upgrade import initialize_schema
+from app.utils.seeder import seed_database_if_empty
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-
-from app.config import settings
-from app.database import engine, SessionLocal
-from app.schema_upgrade import initialize_schema
-from app.api import api_router, public_router
-from app.utils.seeder import seed_database_if_empty
 
 # Initialize SQLAlchemy Tables
 initialize_schema(engine)

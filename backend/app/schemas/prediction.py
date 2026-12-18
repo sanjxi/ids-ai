@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Annotated
-from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress, model_validator
 
+from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress, model_validator
 
 Count = Annotated[int, Field(ge=0, le=2**63 - 1)]
 Measurement = Annotated[float, Field(ge=0, le=1e19)]

@@ -1,6 +1,6 @@
-from fastapi import APIRouter
 from app.ml.predictor import predictor
 from app.ml.summary_model import load_summary_model
+from fastapi import APIRouter
 
 router = APIRouter()
 

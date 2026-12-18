@@ -1,16 +1,16 @@
-import os
 import sys
-import pytest
 from pathlib import Path
+
+import pytest
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from app.services.risk_engine import RiskEngine
-from app.ml.predictor import predictor
 from app.ml.explainer import NIDSExplainer
+from app.ml.predictor import predictor
 from app.network.flow_extractor import FlowExtractor
-from app.network.packet_parser import PacketParser
+from app.services.risk_engine import RiskEngine
+
 
 def test_risk_engine_benign():
     score, severity = RiskEngine.calculate_threat_score("BENIGN", 0.95, {})

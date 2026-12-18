@@ -75,7 +75,7 @@ class FlowExtractor:
         sizes = forward + backward
         duration = session["last"] - session["first"]
         times = sorted(session["times"])
-        intervals = [end - start for start, end in zip(times, times[1:])]
+        intervals = [end - start for start, end in zip(times, times[1:], strict=False)]
 
         def stats(values):
             if not values:

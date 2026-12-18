@@ -2,10 +2,9 @@ import math
 import struct
 from pathlib import Path
 
-from scapy.all import IP, IPv6, RawPcapReader, TCP, UDP, conf
-from scapy.layers.inet6 import IPv6ExtHdrFragment, _IPv6ExtHdr
-
 from app.config import settings
+from scapy.all import IP, TCP, UDP, IPv6, RawPcapReader, conf
+from scapy.layers.inet6 import IPv6ExtHdrFragment, _IPv6ExtHdr
 
 
 class PacketParser:

@@ -1,15 +1,14 @@
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-
 from app.database import get_db
 from app.ml.summary_model import predict_summary
 from app.models.prediction import Prediction
 from app.network.packet_parser import PacketParser
 from app.network.pcap_analyzer import PCAPAnalyzer
 from app.schemas.prediction import PredictionRequest, PredictionResponse
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
 router = APIRouter()
 

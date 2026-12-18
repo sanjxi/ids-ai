@@ -1,5 +1,5 @@
-from sqlalchemy import Boolean, Column, Integer
 from app.database import Base
+from sqlalchemy import Boolean, Column, Integer
 
 
 class AlertPolicy(Base):

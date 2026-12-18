@@ -1,11 +1,10 @@
-from functools import lru_cache
 import logging
 import math
+from functools import lru_cache
 
-from app.ml.artifacts import ARTIFACT_ERRORS, load_verified
 import pandas as pd
-
 from app.config import settings
+from app.ml.artifacts import ARTIFACT_ERRORS, load_verified
 
 
 @lru_cache(maxsize=1)

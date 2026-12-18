@@ -1,5 +1,7 @@
-from typing import Optional, Dict, Any, List
-from pydantic import ConfigDict, BaseModel
+from typing import List, Optional
+
+from pydantic import BaseModel, ConfigDict
+
 
 class FeatureImportanceItem(BaseModel):
     feature: str

@@ -1,7 +1,6 @@
-from sqlalchemy import Column, DateTime, Integer, JSON, String
-
 from app.database import Base
 from app.services.observation import utc_now
+from sqlalchemy import JSON, Column, DateTime, Integer, String
 
 
 class AuditLog(Base):
