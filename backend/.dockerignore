@@ -4,3 +4,6 @@
 uploads
 datasets
 .env
+.env.*
+models/versions/
+*.pcap*

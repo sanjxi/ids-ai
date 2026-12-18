@@ -1,18 +1,16 @@
-fastapi>=0.100.0
-uvicorn[standard]>=0.22.0
-pydantic>=2.0.0
-pydantic-settings>=2.0.0
-sqlalchemy>=2.0.0
-pandas>=2.0.0
-numpy>=1.24.0
-# Match the version used to serialize the bundled Random Forest.
-scikit-learn==1.9.1
-# Match the full-flow estimator runtime. The Linux backend uses CPU inference.
-xgboost-cpu==3.4.1; sys_platform == "linux"
-xgboost==3.4.1; sys_platform != "linux"
-joblib>=1.2.0
-scapy>=2.5.0
-pytest>=7.0.0
-httpx>=0.28
-python-multipart>=0.0.6
-websockets>=11.0
+-c constraints.txt
+
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+sqlalchemy
+pandas
+numpy
+scikit-learn
+xgboost-cpu; sys_platform == "linux"
+xgboost; sys_platform != "linux"
+joblib
+scapy
+python-multipart
+websockets
