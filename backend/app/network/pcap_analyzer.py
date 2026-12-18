@@ -2,6 +2,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.cic_features import capture_inputs
 from app.config import settings
 from app.ml.explainer import NIDSExplainer
 from app.ml.manual_rules import assess_manual_summary
@@ -65,7 +66,16 @@ class PCAPAnalyzer:
         alert_generated = should_alert(db, result.prediction, result.threat_score)
         alert_created = False
         if source == "live":
-            stored_flow.capture_features = {key: features[key] for key in settings.FEATURE_NAMES}
+            # Export only this interval. A model's rolling TCP history can overlap prior rows.
+            measurements = {key: features[key] for key in settings.WIRE_FEATURE_NAMES if key in features}
+            try:
+                inputs = capture_inputs(features)
+            except KeyError:
+                # Header-only sources lack measured payload lengths. Leave those fields blank.
+                inputs = {}
+            measurements.update({key: value.item() if hasattr(value, "item") else value
+                                 for key, value in inputs.items()})
+            stored_flow.capture_features = measurements
         if alert_generated:
             alert_created = AlertService.record_detection(
                 db, **endpoints, **model_status, attack_type=result.prediction, confidence=result.confidence,

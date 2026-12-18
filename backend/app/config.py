@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
+from app.cic_features import CAPTURE_FEATURE_NAMES
 from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -20,7 +21,7 @@ class Settings(BaseSettings):
     
     # Environment
     ENVIRONMENT: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
     SEED_DEMO_DATA: bool = False
     API_KEYS: dict[str, APIKeyRecord] = {}
     ALERT_GROUP_SECONDS: int = Field(300, ge=0, le=86400)
@@ -52,8 +53,9 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173"
     ]
     
-    # Feature list matching CIC-IDS2017 flow statistics
-    FEATURE_NAMES: list[str] = [
+    # Ordered cic-payload-v2 inputs and the separate legacy wire measurements.
+    FEATURE_NAMES: list[str] = list(CAPTURE_FEATURE_NAMES)
+    WIRE_FEATURE_NAMES: list[str] = [
         "flow_duration",
         "fwd_pkts_count",
         "bwd_pkts_count",

@@ -66,7 +66,8 @@ def live_training_export(db: Session = Depends(get_db)):
         TrafficFlow.source == "live", TrafficFlow.capture_features.isnot(None)
     ).order_by(TrafficFlow.timestamp.desc(), TrafficFlow.id.desc()).limit(5000)
     output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=["flow_id", *settings.FEATURE_NAMES, "label"])
+    columns = dict.fromkeys([*settings.FEATURE_NAMES, *settings.WIRE_FEATURE_NAMES])
+    writer = csv.DictWriter(output, fieldnames=["flow_id", *columns, "label"])
     writer.writeheader()
     for identifier, features in rows:
         writer.writerow({"flow_id": identifier, **features, "label": ""})

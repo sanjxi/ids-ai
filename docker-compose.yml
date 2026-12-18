@@ -9,6 +9,7 @@ services:
       DATABASE_URL: sqlite:////app/data/nids.db
       ENVIRONMENT: production
       API_KEYS: "${API_KEYS:-{}}"
+      ALERT_GROUP_SECONDS: "${ALERT_GROUP_SECONDS:-300}"
     volumes:
       - traffic-data:/app/data
       - ./backend/models:/app/models:ro

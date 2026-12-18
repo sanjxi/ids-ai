@@ -69,6 +69,8 @@ class NIDSPredictor:
                 if contract not in (None, "wire-v1", "cic-payload-v1", "cic-payload-v2"):
                     raise ValueError("Unsupported capture feature contract")
                 if contract == "cic-payload-v2":
+                    if list(payload["feature_names"]) != settings.FEATURE_NAMES:
+                        raise ValueError("Capture model feature order does not match cic-payload-v2")
                     scores = payload["metrics"]
                     if (payload["evaluation"]["metrics_partition"] != "test"
                             or not scores["capture_quality"]["passed"] or not capture_quality(scores)["passed"]):
@@ -105,7 +107,7 @@ class NIDSPredictor:
             "metrics": data.get("metrics", {}), "labels": data.get("labels", []),
             "test_rows": data.get("evaluation", {}).get("row_counts", {}).get("test"),
             "feature_contract": data.get("feature_contract"),
-            "feature_names": data.get("feature_names", settings.FEATURE_NAMES),
+            "feature_names": data.get("feature_names", settings.WIRE_FEATURE_NAMES),
             "trained_at": data.get("trained_at", ""), "training_dataset": data.get("training_dataset")
         }
 
@@ -134,7 +136,7 @@ class NIDSPredictor:
     @staticmethod
     def _infer(data, measurements):
         """Build one ordered feature matrix for the measured rows in a capture batch."""
-        names = data.get("feature_names", settings.FEATURE_NAMES)
+        names = data.get("feature_names", settings.WIRE_FEATURE_NAMES)
         if data.get("feature_contract") == "cic-payload-v2":
             expected = set(names)
             if any(row.keys() != expected for row in measurements):

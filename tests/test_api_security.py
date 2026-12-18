@@ -20,6 +20,27 @@ ADMIN = {"X-API-Key": "fixture-admin"}
 ANALYST = {"X-API-Key": "fixture-analyst"}
 
 
+def test_setup_keys_round_trip(tmp_path, monkeypatch, capsys):
+    import create_api_keys
+    from app.config import Settings
+    from app.security import identify
+
+    monkeypatch.delenv("API_KEYS", raising=False)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    create_api_keys.main()
+    analyst, admin, _, assignment = capsys.readouterr().out.splitlines()
+    config = tmp_path / ".env"
+    config.write_text(assignment, encoding="utf-8")
+    monkeypatch.setattr(settings, "API_KEYS", Settings(_env_file=config).API_KEYS)
+    for line, role in ((analyst, "analyst"), (admin, "admin")):
+        raw = line.split()[-1]
+        assert raw not in assignment
+        assert identify(raw).role == role
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    with pytest.raises(SystemExit, match="interactive"):
+        create_api_keys.main()
+
+
 @pytest.fixture
 def client(monkeypatch):
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})

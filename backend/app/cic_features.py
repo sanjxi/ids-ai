@@ -1,6 +1,12 @@
 """Measurements with matching meanings in CIC flow tables and parsed IP packets."""
 import numpy as np
 
+DIRECTION_FIELDS = ("pkts_count", "payload_bytes", "payload_max", "payload_min", "payload_std", "span")
+CAPTURE_FEATURE_NAMES = (
+    "flow_duration", "protocol", "service_port", "first_tcp_window", "gap_max", "gap_min",
+    *(f"{side}_{field}" for field in DIRECTION_FIELDS for side in ("client", "service")),
+)
+
 
 def cic_inputs(flow):
     """Accept a measured flow or columns of flows. Endpoint order is immaterial."""
@@ -23,7 +29,7 @@ def capture_inputs(flow):
               "service_port": np.minimum(src, dst), "first_tcp_window": flow["first_tcp_window"],
               "gap_max": flow["gap_max"], "gap_min": flow["gap_min"]}
     # Equal ports have no service-side ordering. Use symmetric pairs for those flows.
-    for field in ("pkts_count", "payload_bytes", "payload_max", "payload_min", "payload_std", "span"):
+    for field in DIRECTION_FIELDS:
         fwd, bwd = flow["fwd_" + field], flow["bwd_" + field]
         result["client_" + field] = np.where(src == dst, np.maximum(fwd, bwd), np.where(src > dst, fwd, bwd))
         result["service_" + field] = np.where(src == dst, np.minimum(fwd, bwd), np.where(src > dst, bwd, fwd))

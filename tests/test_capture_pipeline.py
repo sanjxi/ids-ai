@@ -130,7 +130,31 @@ def test_live_activity_and_training_export(db):
     rows = list(csv.DictReader(io.StringIO(live_training_export(db).body.decode())))
     assert len(rows) == 1 and rows[0]["label"] == ""
     assert set(settings.FEATURE_NAMES).issubset(rows[0])
+    assert all(rows[0][key] != "" for key in settings.FEATURE_NAMES)
+    assert list(rows[0])[1:19] == settings.FEATURE_NAMES
     assert rows[0]["protocol"] == "17" and rows[0]["fwd_pkts_count"] == "1"
+    old_row = db.query(TrafficFlow).filter_by(source="live").one()
+    old_row.capture_features = {"fwd_pkts_count": 3, "protocol": 17}
+    db.commit()
+    legacy, = csv.DictReader(io.StringIO(live_training_export(db).body.decode()))
+    assert legacy["client_payload_bytes"] == "" and legacy["fwd_pkts_count"] == "3"
+
+
+def test_active_contract_matches_settings_and_rejects_reordered_artifact(monkeypatch):
+    from importlib import import_module
+
+    from app.config import Settings
+    from app.ml.predictor import NIDSPredictor
+
+    assert Settings.model_fields["DEBUG"].default is False
+    active = NIDSPredictor()
+    assert active.get_metadata()["feature_contract"] == "cic-payload-v2"
+    assert active.get_metadata()["feature_names"] == settings.FEATURE_NAMES
+    assert len(settings.FEATURE_NAMES) == 18
+    altered = dict(active._model_data, feature_names=settings.FEATURE_NAMES[::-1])
+    monkeypatch.setattr(import_module("app.ml.predictor"), "load_verified", lambda *a, **kw: altered)
+    active.reload()
+    assert not active.is_loaded and active.degraded
 
 
 def test_capture_tree_shap_reconstructs_selected_raw_margin(db):

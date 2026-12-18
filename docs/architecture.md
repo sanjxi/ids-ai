@@ -1,26 +1,9 @@
-# AI-NIDS Architecture Documentation
+# How a flow becomes an alert
 
-The **AI-Powered Network Intrusion Detection System (AI-NIDS)** is designed as a modular, high-throughput defensive cybersecurity platform.
+1. The native backend parses packet headers from a selected local adapter or PCAP. The extractor joins both directions of a five-tuple and splits idle flows. A TCP SYN without ACK indicates the initiator when available. Port ordering provides a fallback.
+2. Header rules check for flood patterns. Eligible measured flows go through the verified capture model in batches. Live TCP history can span updates. The current interval supplies the graph and CSV counts. Manual summaries follow a separate assessment path.
+3. The predictor applies the saved calibration and class thresholds. TreeSHAP explains the raw class margin. The risk engine combines the detection with available traffic indicators. Rule results have no model probability.
+4. The service stores flows individually in SQLite. Repeated detections can update an open alert within the configured rolling window. Each group keeps its first and last timestamps, count and peak-risk evidence. Investigation or resolution state is independent of traffic history.
+5. The React client reads the authenticated [API](api.md) and local WebSocket. Alert status changes and successful deletes append an audit record in the same transaction. The health endpoint reports degraded inference separately from database availability.
 
-## System Architecture Diagram
-
-```mermaid
-graph TD
-    A[Network Packet / PCAP Stream] -->|Scapy Dissection| B(Packet Parser)
-    B -->|5-Tuple Aggregation| C(Flow Extractor)
-    C -->|24 Flow Features| D(Preprocessing & Scaler)
-    D -->|Feature Matrix| E[ML Prediction Engine\nXGBoost / Random Forest]
-    E -->|Class & Confidence| F(Risk Engine)
-    F -->|Threat Score 0-100| G[SQLAlchemy DB\nSQLite Store]
-    G -->|REST / WebSocket| H[SOC Dashboard React Frontend]
-```
-
-## Modular Subsystems
-
-1. **Network Analysis Module**: Parses raw `.pcap` and `.pcapng` header layers securely without payload execution.
-2. **Flow Extractor**: Converts packet headers into bidirectional 5-tuple flow statistical feature vectors matching the CIC-IDS2017 schema.
-3. **ML Prediction Engine**: Evaluates feature vectors against trained machine learning models (XGBoost, Random Forest, Logistic Regression).
-4. **Transparent Risk Engine**: Combines model confidence with domain heuristics (packet rate, critical target ports, TCP flags) to output a 0–100 threat score and severity band (Normal, Low, Medium, High, Critical).
-5. **Explainable AI (XAI)**: Provides human-readable detection indicators and feature attribution importances for every alert.
-6. **FastAPI Backend & SQLite Store**: Exposes asynchronous REST endpoints, manages alert state triage, and streams live detections via WebSocket.
-7. **React SOC Dashboard**: Modern cybersecurity dark-theme dashboard featuring interactive Recharts visualization.
+Model input definitions live in [cic_features.py](../backend/app/cic_features.py). See the [training pipeline](ml-pipeline.md) for the distinction between transport payload lengths and wire sizes.
