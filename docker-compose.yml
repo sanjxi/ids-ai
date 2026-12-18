@@ -12,7 +12,7 @@ services:
       - ENVIRONMENT=production
     volumes:
       - traffic-data:/app/data
-      - ./backend/models:/app/models
+      - ./backend/models:/app/models:ro
       - ./backend/uploads:/app/uploads
     restart: unless-stopped
 

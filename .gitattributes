@@ -1,0 +1,3 @@
+backend/models/model_metrics.json text eol=lf
+backend/model_metrics.sha256 text eol=lf
+*.joblib binary

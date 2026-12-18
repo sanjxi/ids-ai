@@ -12,6 +12,22 @@ from tempfile import mkstemp
 
 import joblib
 
+
+def trust_path(manifest):
+    """Pin the manifest outside the separately mounted model directory."""
+    directory = Path(manifest).parent.absolute()
+    prefix = "" if directory.name == "models" else directory.name + "."
+    return directory.parent / (prefix + "model_metrics.sha256")
+
+
+def trusted_manifest(manifest):
+    data = manifest.read_bytes()
+    expected = trust_path(manifest).read_text(encoding="ascii").strip()
+    if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), expected):
+        raise ValueError("Model manifest differs from the trusted digest")
+    return data
+
+
 def _version_path(primary, digest):
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError(f"Invalid SHA-256 for {primary.name}")
@@ -56,7 +72,8 @@ def publish_model(payload, primary, field, metadata, mirrors=()):
     # SQLite's process lock is released by the OS even if a trainer is interrupted.
     with closing(sqlite3.connect(version.parent / "publication.sqlite3", timeout=60)) as lock:
         lock.execute("BEGIN IMMEDIATE")
-        previous = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
+        previous_bytes = trusted_manifest(manifest) if manifest.exists() else None
+        previous = json.loads(previous_bytes) if previous_bytes is not None else {}
         old_digest = previous.get(field)
         if old_digest and old_digest != digest:
             # Import a legacy fixed-name artifact before replacing its only copy.
@@ -76,3 +93,12 @@ def publish_model(payload, primary, field, metadata, mirrors=()):
         for path in (primary, *mirrors):
             _replace_bytes(path, data)
         _replace_bytes(manifest, manifest_bytes)
+        try:
+            _replace_bytes(trust_path(manifest), (hashlib.sha256(manifest_bytes).hexdigest() + "\n").encode())
+        except OSError:
+            # Keep the last trusted generation usable if the separate pin cannot be published.
+            if previous_bytes is None:
+                manifest.unlink(missing_ok=True)
+            else:
+                _replace_bytes(manifest, previous_bytes)
+            raise

@@ -16,6 +16,10 @@ from app.ml import artifacts
 from app.ml.predictor import NIDSPredictor
 
 
+def pin_fixture(manifest):
+    model_store.trust_path(manifest).write_text(hashlib.sha256(manifest.read_bytes()).hexdigest())
+
+
 def test_corrupted_primary_recovers_from_verified_legacy_mirror(tmp_path, monkeypatch):
     models = tmp_path / "backend" / "models"
     models.mkdir(parents=True)
@@ -25,6 +29,7 @@ def test_corrupted_primary_recovers_from_verified_legacy_mirror(tmp_path, monkey
     joblib.dump({"model": DummyClassifier(), "model_name": "mirror"}, mirror)
     digest = hashlib.sha256(mirror.read_bytes()).hexdigest()
     (models / "model_metrics.json").write_text(json.dumps({"model_sha256": digest}))
+    pin_fixture(models / "model_metrics.json")
     (models / mirror.name).write_bytes(b"incomplete")
 
     detector = NIDSPredictor()
@@ -42,6 +47,7 @@ def test_interruption_before_activation_preserves_previous_model(tmp_path, monke
     joblib.dump("old", primary)
     digest = hashlib.sha256(primary.read_bytes()).hexdigest()
     manifest.write_text(json.dumps({field: digest}))
+    pin_fixture(manifest)
     replace_bytes = model_store._replace_bytes
 
     def interrupt(path, data):
@@ -73,3 +79,20 @@ def test_concurrent_trainers_preserve_both_digests_and_metrics(tmp_path):
     assert json.loads(manifest.read_text())["best_model"] == "chosen"
     for field in fields:
         assert artifacts.load_verified(tmp_path / (field + ".joblib"), manifest, field) == field
+
+
+def test_replaced_manifest_and_artifact_cannot_authorize_each_other(tmp_path, monkeypatch):
+    primary = tmp_path / "models" / "nids_model.joblib"
+    manifest = primary.parent / "model_metrics.json"
+    model_store.publish_model("good", primary, "model_sha256", {})
+    assert model_store.trust_path(manifest).parent == tmp_path
+    joblib.dump("substituted", primary)
+    manifest.write_text(json.dumps({"model_sha256": hashlib.sha256(primary.read_bytes()).hexdigest()}))
+    monkeypatch.setattr(joblib, "load", lambda *args: pytest.fail("Untrusted pickle was loaded"))
+    with pytest.raises(ValueError, match="manifest"):
+        artifacts.load_verified(primary, manifest, "model_sha256")
+    with pytest.raises(ValueError, match="manifest"):
+        model_store.publish_model("summary", primary.parent / "summary_model.joblib", "summary_model_sha256", {})
+    model_store.trust_path(manifest).unlink()
+    with pytest.raises(FileNotFoundError):
+        artifacts.load_verified(primary, manifest, "model_sha256")
