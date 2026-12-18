@@ -32,12 +32,12 @@ def capture_inputs(flow):
 
 def capture_quality(metrics):
     """One deployment policy for the trainer and the verified artifact loader."""
-    min_support, recall_floor, precision_floor, macro_floor = 20, .20, .20, .60
+    min_support, recall_floor, precision_floor, macro_floor = 20, .50, .50, .85
     failures = list(metrics["class_quality"]["failed"])
-    if not macro_floor <= metrics["macro_f1"] <= 1:
+    if not macro_floor <= metrics.get("macro_f1_supported", metrics["macro_f1"]) <= 1:
         failures.append("macro-F1")
     for label, score in metrics["per_class"].items():
-        if score["support"] >= min_support and not recall_floor <= score["recall"] <= 1:
+        if score["support"] >= min_support and not .20 <= score["recall"] <= 1:
             failures.append(label)
     short = metrics["short_flow_web"]
     if short.get("max_seconds") != 3:

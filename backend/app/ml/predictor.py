@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from app.config import settings
+from app.calibration import predict_calibrated
 from app.cic_features import capture_inputs, capture_quality, cic_inputs
 from app.ml.artifacts import ARTIFACT_ERRORS, load_verified
 from app.services.risk_engine import RiskEngine
@@ -151,9 +152,9 @@ class NIDSPredictor:
         probabilities = np.asarray(model.predict_proba(inputs), dtype=float)
         if probabilities.shape != (len(measurements), len(model.classes_)):
             raise ValueError("Unexpected probability matrix shape")
-        if not np.isfinite(probabilities).all() or np.any((probabilities < 0) | (probabilities > 1)):
-            raise ValueError("Invalid model probabilities")
-        return [(model.classes_[col], float(row[col])) for row, col in zip(probabilities, probabilities.argmax(axis=1))]
+        duration = inputs["flow_duration"].to_numpy() if "calibration" in data else None
+        probabilities, columns = predict_calibrated(data, probabilities, duration)
+        return [(model.classes_[col], float(row[col])) for row, col in zip(probabilities, columns)]
 
     @staticmethod
     def _model_result(data, features, measured, raw_label, confidence, include_importance):

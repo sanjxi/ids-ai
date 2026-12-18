@@ -134,10 +134,16 @@ def test_cicids_artifact_quality_when_dataset_available():
          else test[train.FEATURE_COLUMNS])
     if artifact["model_name"] == "Logistic Regression":
         x = artifact["scaler"].transform(x)
-    predictions = [artifact["idx_to_label"][i] for i in artifact["model"].predict(x)]
-    score = f1_score(test.label, predictions, average="macro")
+    if artifact.get("feature_contract") == "cic-payload-v2":
+        from app.calibration import predict_calibrated
+        model = artifact["model"]
+        _, selected = predict_calibrated(artifact, model.predict_proba(x), x.flow_duration.to_numpy())
+        predictions = [artifact["idx_to_label"][i] for i in model.classes_[selected]]
+    else:
+        predictions = [artifact["idx_to_label"][i] for i in artifact["model"].predict(x)]
+    score = f1_score(test.label, predictions, labels=sorted(test.label.unique()), average="macro")
     assert score == pytest.approx(artifact["metrics"]["macro_f1"])
-    assert score >= .60
+    assert score >= (.85 if artifact.get("feature_contract") == "cic-payload-v2" else .60)
     if artifact.get("feature_contract") in {"cic-payload-v1", "cic-payload-v2"}:
         quality = train.class_quality(test.label, predictions, train.ATTACK_CLASSES)
         assert quality == artifact["metrics"]["class_quality"]
@@ -152,7 +158,7 @@ def test_cicids_artifact_quality_when_dataset_available():
             assert recorded["precision"] == pytest.approx(p[0])
             assert recorded["recall"] == pytest.approx(r[0])
             assert recorded["support"] == support[0]
-            assert support[0] >= 20 and min(p[0], r[0]) >= .20
+            assert support[0] >= 20 and min(p[0], r[0]) >= .50
 
 
 def test_cic_training_and_capture_have_matching_features():
@@ -211,10 +217,10 @@ def test_capture_v2_matches_reversed_cic_flow_and_sample_statistics(tmp_path):
     assert {key: float(value) for key, value in measured.items()} == pytest.approx(trained.iloc[0].to_dict())
 
 
-@pytest.mark.parametrize("field,bad", [("support", 19), ("precision", .19), ("recall", .19)])
+@pytest.mark.parametrize("field,bad", [("support", 19), ("precision", .49), ("recall", .49)])
 def test_short_web_flows_must_pass_independently(field, bad):
     web = {"support": 50, "precision": .7, "recall": .8}
-    metrics = {"macro_f1": .8, "class_quality": {"failed": []}, "per_class": {"Web Attack": web},
+    metrics = {"macro_f1": .85, "class_quality": {"failed": []}, "per_class": {"Web Attack": web},
                "short_flow_web": {**web, "max_seconds": 3}}
     assert train.capture_quality(metrics)["passed"]
     metrics["short_flow_web"][field] = bad
@@ -226,7 +232,7 @@ def test_verified_model_with_failed_short_flow_scores_stays_inactive(tmp_path, m
     from app.model_store import publish_model
 
     web = {"support": 50, "precision": .7, "recall": .8}
-    metrics = {"macro_f1": .8, "class_quality": {"failed": []}, "per_class": {"Web Attack": web},
+    metrics = {"macro_f1": .85, "class_quality": {"failed": []}, "per_class": {"Web Attack": web},
                "short_flow_web": {**web, "max_seconds": 3, "recall": 0}, "capture_quality": {"passed": True}}
     payload = {"model": DummyClassifier(), "feature_contract": "cic-payload-v2",
                "metrics": metrics, "evaluation": {"metrics_partition": "test"}}
@@ -260,3 +266,48 @@ def test_candidate_report_cannot_replace_active_manifest(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="separate JSON"):
         train.train_and_evaluate(report_path=manifest)
     assert json.loads(manifest.read_text()) == {"known": True}
+
+
+def test_macro_f1_ignores_predicted_zero_support_class_but_retains_misses():
+    class Estimator:
+        classes_ = np.arange(3)
+
+        def predict(self, x):
+            return [0, 2, 1]
+
+    metrics = train.evaluate_model(Estimator(), None, [0, 0, 1], ["A", "B", "C"])
+    assert metrics["per_class"]["C"]["support"] == 0
+    assert metrics["macro_f1"] == pytest.approx((2/3 + 1)/2)
+    assert metrics["macro_f1_supported"] == metrics["macro_f1"]
+    assert metrics["confusion_matrix"][0][2] == 1
+
+
+def test_calibration_thresholds_and_curves_use_estimator_order():
+    from app.calibration import predict_calibrated
+    raw = np.asarray([[.9, .1, 0], [.8, .2, 0], [.1, .9, 0], [.3, .7, 0]])
+    labels = ["B", "A", "C"]
+    truth = np.array(["B", "B", "A", "A"])
+    policy = train.fit_calibration(raw, truth, labels, [1] * len(raw), min_support=2)
+    assert policy["support"] == {"B": 2, "A": 2, "C": 0}
+    assert policy["curves"]["C"] is None
+    probabilities, winner = predict_calibrated({"calibration": policy}, raw)
+    assert np.allclose(probabilities.sum(axis=1), 1)
+    assert winner.tolist() == [0, 0, 1, 1]
+    assert probabilities[1, 0] == pytest.approx(1)
+    curves = train.pr_curves(winner, probabilities, labels)
+    assert not curves["C"]["precision"]
+    assert len(curves["B"]["recall"]) == len(curves["B"]["thresholds"]) + 1
+    assert json.dumps(curves, allow_nan=False)
+    policy["thresholds"] = {"A": .1, "B": .9, "C": .5}
+    _, winner = predict_calibrated({"calibration": policy}, [[.6, .4, 0]])
+    assert winner.tolist() == [1]
+
+
+def test_supported_macro_and_web_floors_are_inclusive():
+    web = {"support": 20, "precision": .50, "recall": .50}
+    scores = {"macro_f1": .85, "macro_f1_supported": .85, "class_quality": {"failed": []},
+              "per_class": {"Web Attack": web}, "short_flow_web": {**web, "max_seconds": 3}}
+    assert train.capture_quality(scores)["passed"]
+    assert "macro-F1" in train.capture_quality({**scores, "macro_f1_supported": .849})["failed"]
+    web["precision"] = .499
+    assert train.capture_quality(scores)["failed"] == ["Web Attack"]

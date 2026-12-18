@@ -63,7 +63,8 @@ def train(dataset=None):
     model = RandomForestClassifier(n_estimators=80, min_samples_leaf=3, random_state=42).fit(x.iloc[training], y.iloc[training])
     test_y = y.iloc[testing]
     predicted = model.predict(x.iloc[testing])
-    evaluation = dict(macro_f1=float(f1_score(test_y, predicted, average="macro")),
+    evaluation = dict(macro_f1=float(f1_score(test_y, predicted, labels=test_y.unique(), average="macro")),
+                      support={str(label): int((test_y == label).sum()) for label in model.classes_},
                       accuracy=float(accuracy_score(test_y, predicted)),
                       precision=float(precision_score(test_y, predicted, average="macro", zero_division=0)),
                       recall=float(recall_score(test_y, predicted, average="macro", zero_division=0)),

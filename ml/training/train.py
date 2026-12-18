@@ -8,13 +8,14 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from sklearn.preprocessing import StandardScaler
+from sklearn.isotonic import IsotonicRegression
 from sklearn.utils.class_weight import compute_sample_weight
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from xgboost import XGBClassifier
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
-    confusion_matrix, roc_auc_score, precision_recall_fscore_support
+    confusion_matrix, roc_auc_score, precision_recall_curve, precision_recall_fscore_support
 )
 
 # Project paths
@@ -22,6 +23,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 if not __package__:  # Support python ml/training/train.py as well as python -m.
     sys.path.insert(0, str(BASE_DIR))
 from backend.app.cic_features import capture_inputs, capture_quality, cic_inputs
+from backend.app.calibration import predict_calibrated
 from backend.app.model_store import publish_model
 
 BACKEND_MODEL_DIR = BASE_DIR / "backend" / "models"
@@ -121,26 +123,85 @@ def stratified_partitions(y, seed):
     return tuple(rng.permutation(part) for part in (train, validation, test))
 
 
-def evaluate_model(model, features, truth, label_order):
-    predictions = model.predict(features)
+def fit_calibration(raw, truth, column_labels, duration, min_support=20):
+    """Learn one-vs-rest isotonic maps and F1 thresholds from validation scores only."""
+    truth = np.asarray(truth)
+    raw = np.asarray(raw, dtype=float)
+    if raw.shape != (len(truth), len(column_labels)):
+        raise ValueError("Calibration input dimensions disagree")
+    policy = {"method": "isotonic", "fit_partition": "validation", "min_support": min_support,
+              "column_labels": list(column_labels), "support": {}, "curves": {}, "thresholds": {},
+              "threshold_metric": "one-vs-rest F1 on normalized validation probabilities"}
+    for column, label in enumerate(column_labels):
+        target = truth == label
+        count = int(target.sum())
+        policy["support"][label] = count
+        # Avoid fitting a constant zero or overfitting one or two examples.
+        policy["thresholds"][label] = .5
+        policy["curves"][label] = None
+        if min(count, len(target) - count) >= min_support:
+            iso = IsotonicRegression(out_of_bounds="clip").fit(raw[:, column], target)
+            policy["curves"][label] = {"x": iso.X_thresholds_.tolist(), "y": iso.y_thresholds_.tolist()}
+    calibrated, _ = predict_calibrated({"calibration": policy}, raw)
+    for column, label in enumerate(column_labels):
+        if policy["curves"][label] is not None:
+            precision, recall, thresholds = precision_recall_curve(truth == label, calibrated[:, column])
+            f1 = 2 * precision * recall / np.maximum(precision + recall, 1e-15)
+            policy["thresholds"][label] = float(thresholds[f1[:-1].argmax()])
+            if label == "Web Attack":
+                short = np.asarray(duration) <= 3
+                target = truth[short] == label
+                if min(target.sum(), (~target).sum()) >= min_support:
+                    p, r, t = precision_recall_curve(target, calibrated[short, column])
+                    f1 = 2 * p * r / np.maximum(p + r, 1e-15)
+                    best = float(t[f1[:-1].argmax()])
+                    if best > 0:
+                        policy["short_web_threshold"] = best
+    return policy
+
+
+def pr_curves(truth, probabilities, labels, points=101):
+    """Compact held-out one-vs-rest curves. The terminal point has no threshold."""
+    result = {}
+    for column, label in enumerate(labels):
+        target = np.asarray(truth) == column
+        if not target.any() or column >= probabilities.shape[1]:
+            result[label] = {"support": int(target.sum()), "precision": [], "recall": [], "thresholds": []}
+            continue
+        p, r, t = precision_recall_curve(target, probabilities[:, column], drop_intermediate=True)
+        keep = np.linspace(0, len(t)-1, min(points-1, len(t)), dtype=int)
+        result[label] = {"support": int(target.sum()), "precision": p[keep].tolist() + [1.0],
+                         "recall": r[keep].tolist() + [0.0], "thresholds": t[keep].tolist()}
+    return result
+
+
+def evaluate_model(model, features, truth, label_order, *, calibration=None, return_predictions=False):
     classes = model.classes_
+    probabilities = None
+    if hasattr(model, "predict_proba"):
+        policy = {"calibration": calibration} if calibration else {}
+        duration = features["flow_duration"].to_numpy() if calibration else None
+        probabilities, columns = predict_calibrated(policy, model.predict_proba(features), duration)
+        predictions = np.asarray(classes)[columns]
+    else:
+        predictions = model.predict(features)
     indices = np.arange(len(label_order))
     precision, recall, f1, support = precision_recall_fscore_support(
         truth, predictions, labels=indices, zero_division=0)
     auc = None
-    if hasattr(model, "predict_proba") and np.array_equal(np.unique(truth), classes):
-        probabilities = model.predict_proba(features)
+    if probabilities is not None and np.array_equal(np.unique(truth), classes):
         if len(classes) == 2:
             auc = float(roc_auc_score(truth == classes[1], probabilities[:, 1]))
         elif len(classes) > 2:
             auc = float(roc_auc_score(truth, probabilities, labels=classes, multi_class="ovr"))
-    return {
+    metrics = {
         "accuracy": float(accuracy_score(truth, predictions)),
         "precision": float(precision_score(truth, predictions, average="weighted", zero_division=0)),
         "recall": float(recall_score(truth, predictions, average="weighted", zero_division=0)),
         "f1_score": float(f1_score(truth, predictions, average="weighted", zero_division=0)),
-        "macro_f1": float(f1_score(truth, predictions, average="macro", zero_division=0)),
+        "macro_f1": float(f1[support > 0].mean()),
         "macro_f1_supported": float(f1[support > 0].mean()),
+        **({"pr_curves": pr_curves(truth, probabilities, label_order)} if calibration else {}),
         "label_order": label_order,
         "per_class": {label: {"precision": float(precision[i]), "recall": float(recall[i]),
                               "f1": float(f1[i]), "support": int(support[i])}
@@ -148,6 +209,7 @@ def evaluate_model(model, features, truth, label_order):
         "roc_auc": auc,
         "confusion_matrix": confusion_matrix(truth, predictions, labels=indices).tolist(),
     }
+    return (metrics, predictions) if return_predictions else metrics
 
 
 def class_quality(truth, predictions, labels, min_support=20, recall_floor=.20):
@@ -245,6 +307,10 @@ def train_and_evaluate(dataset_path: str = None, report_path: Path = None):
     if contract == "cic-payload-v2":
         # Evaluate on naturally sampled windows. Only training receives extra rare examples.
         models.pop("Logistic Regression")
+        for bins, depth in ((2048, 6), (4096, 8)):
+            models[f"XGBoost ({bins} bins)"] = XGBClassifier(
+                n_estimators=100, max_depth=depth, max_bin=bins, learning_rate=.1, n_jobs=3,
+                random_state=seed, eval_metric="mlogloss")
         models["Moderately weighted XGBoost"] = XGBClassifier(
             n_estimators=160, max_depth=8, learning_rate=.1, n_jobs=4, random_state=seed)
         models["Moderately weighted Random Forest"] = RandomForestClassifier(
@@ -277,8 +343,13 @@ def train_and_evaluate(dataset_path: str = None, report_path: Path = None):
     test_x = X.iloc[test]
     if best_model_name == "Logistic Regression":
         test_x = scaler.transform(test_x)
-    test_metrics = evaluate_model(best_model, test_x, y_encoded.iloc[test], label_order)
-    predicted_labels = [idx_to_label[i] for i in best_model.predict(test_x)]
+    calibration = None
+    if contract == "cic-payload-v2":
+        calibration = fit_calibration(best_model.predict_proba(X.iloc[validation]),
+                                      y.iloc[validation], labels, X.iloc[validation].flow_duration)
+    test_metrics, predictions = evaluate_model(
+        best_model, test_x, y_encoded.iloc[test], label_order, calibration=calibration, return_predictions=True)
+    predicted_labels = [idx_to_label[i] for i in predictions]
     report_labels = ATTACK_CLASSES if contract.startswith("cic-payload-") else label_order
     test_metrics["class_quality"] = class_quality(y.iloc[test], predicted_labels, report_labels)
     if contract == "cic-payload-v2":
@@ -313,6 +384,7 @@ def train_and_evaluate(dataset_path: str = None, report_path: Path = None):
     # Save artifacts
     model_payload = {
         "model": best_model,
+        **({"calibration": calibration} if calibration else {}),
         "training_dataset": Path(dataset_path).name if dataset_path else "Synthetic demonstration flows",
         "scaler": scaler,
         "model_name": best_model_name,
@@ -333,6 +405,7 @@ def train_and_evaluate(dataset_path: str = None, report_path: Path = None):
 
     metadata = {
         "best_model": best_model_name,
+        **({"calibration": calibration} if calibration else {}),
         "feature_contract": contract,
         "training_dataset": model_payload["training_dataset"],
         "labels": labels,
