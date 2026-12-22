@@ -6,7 +6,7 @@ import { SelectFilter, SourceFilter, TimeFilter } from '../components/Investigat
 import { classificationText, confidenceText, detectorName, endpoint, errorMessage, formatTime, sourceName } from '../components/investigation';
 
 const pageSize = 25;
-const classes = ['BENIGN', 'Brute Force', 'Botnet', 'DoS', 'DDoS', 'Port Scan', 'SYN burst', 'UDP Flood', 'ICMP Flood', 'Web Attack', 'Infiltration', 'Other'];
+const classes = ['BENIGN', 'No rule matched', 'Brute Force', 'Botnet', 'DoS', 'DDoS', 'Port Scan', 'SYN burst', 'UDP Flood', 'ICMP Flood', 'Web Attack', 'Infiltration', 'Other'];
 const protocols = ['TCP', 'UDP', 'ICMP', 'ICMPv6'];
 
 function LiveActivity({liveCount, historyVersion}) {

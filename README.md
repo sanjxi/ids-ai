@@ -61,7 +61,7 @@ Training and inference use the [same feature definitions](backend/app/cic_featur
 
 > AI-NIDS helps an analyst spot suspicious activity in network traffic. It groups individual packets into conversations called flows. I’ll show two examples on the same port. In the first, a DNS server replies to a request. In the second, thousands of packets arrive with no replies. We’ll see what the model predicts, which rule triggers an alert and how an analyst can check the evidence.
 
-[Set up the project](#run-locally) and sign in as an analyst. These two examples use the same destination port. Neither requires Wi-Fi capture or a live attack.
+[Set up the project](#run-locally) and open the dashboard. These two examples use the same destination port. Neither requires Wi-Fi capture or a live attack.
 
 ### 1. Follow a DNS request and reply
 
@@ -203,16 +203,15 @@ git clone https://github.com/sanjxi/ids-ai.git
 Set-Location ids-ai
 ```
 
-**Install the backend and generate local keys**
+**Install the backend**
 
 ```powershell
 py -3.12 -m venv backend\.venv
 .\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
 if (!(Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
-.\backend\.venv\Scripts\python.exe backend\create_api_keys.py
 ```
 
-The last command generates two independent keys locally. Save the client keys in a password manager. Copy only the printed `API_KEYS=...` line into `backend/.env`, replacing the empty entry. The helper does not edit files. You can change the owner names to identify individual operators. To rotate one key, replace only that owner's record and restart the backend.
+After installing the frontend dependencies with `npm --prefix frontend ci`, run `Start-AI-NIDS.cmd` from the project folder on Windows. It waits for the API to start before opening the dashboard with local analyst access. Keep the window open while you use the app. To start the services separately, follow the two terminal commands below.
 
 **Terminal 1 · FastAPI**
 
@@ -229,7 +228,7 @@ $env:VITE_API_BASE_URL = 'http://127.0.0.1:8006/api'
 npm --prefix frontend run dev -- --host 127.0.0.1
 ```
 
-Open [the dashboard](http://127.0.0.1:3000) and enter a client key. Refreshing the page clears the in-memory key. [Interactive API docs](http://127.0.0.1:8006/docs) support the same key through **Authorize**.
+Open [the dashboard](http://127.0.0.1:3000) on the same computer. The dashboard and [interactive API docs](http://127.0.0.1:8006/docs) work without a key.
 
 For the capture demo, check [API health](http://127.0.0.1:8006/api/health) and verify that `model_loaded` is true and `degraded` is false. The loader checks the manifest against the [external digest](backend/model_metrics.sha256), then verifies the model bytes before deserialization. A missing or rejected model leaves header rules available. Install only trusted artifacts.
 
@@ -243,7 +242,9 @@ For the capture demo, check [API health](http://127.0.0.1:8006/api/health) and v
 
 ### Authentication and audit
 
-The server reads a JSON map of owner names to `role` and `sha256` (lowercase hex digest of the raw key). An empty map disables protected access. Send the raw key in `X-API-Key` over loopback or a trusted TLS connection. Keep secrets out of URLs, source control and browser build variables. The [API reference](docs/api.md) covers WebSocket authentication and deletion previews.
+Local requests run as `local-dashboard` with analyst permissions. The API checks the client address, host and browser origin. Anyone using this computer can access traffic history, change settings and start monitoring. Keep the services on loopback and do not forward them to another network. Set `LOCAL_DASHBOARD=False` for an API-only deployment that requires keys.
+
+Remote API clients and admin operations still need a key. To set up optional keys, run `.\backend\.venv\Scripts\python.exe backend\create_api_keys.py` from the project root, save the private keys securely and put only the printed `API_KEYS` line in `backend/.env`. Restart the backend. Send a key in `X-API-Key` over loopback or trusted TLS. See the [API reference](docs/api.md) for deletion previews.
 
 | Operation | Access |
 | --- | --- |
@@ -255,14 +256,14 @@ Each successful deletion or alert status update writes the operator, action, fil
 
 ### Docker Compose
 
-With the same key configuration, run the following from the root.
+Run these commands from the project root after creating `backend/.env`.
 
 ```powershell
 docker compose --env-file backend/.env up --build -d --wait
 docker compose ps
 ```
 
-Compose binds the dashboard to `127.0.0.1:3000` and the API to `127.0.0.1:8000`. Stop the native dashboard first. The backend runs as UID 10001 with SQLite on a named volume and models mounted read-only. Use the native backend for host Wi-Fi capture. The container has a separate network namespace and monitoring requires a loopback client. Stop with `docker compose --env-file backend/.env down`.
+Compose binds the dashboard to `127.0.0.1:3000` and the API to `127.0.0.1:8000`. Stop the native dashboard first. The backend runs as UID 10001 with SQLite on a named volume and models mounted read-only. Use the native backend for host Wi-Fi capture. The frontend proxies `/api` over the containers' shared loopback interface. Capture inside Docker sees container interfaces only. Stop with `docker compose --env-file backend/.env down`.
 
 ## Tests and layout
 

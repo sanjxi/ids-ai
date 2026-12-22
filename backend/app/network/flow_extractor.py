@@ -147,8 +147,10 @@ class LiveFlowHistory:
         while self._recent and next(iter(self._recent.values()))[-1]["timestamp"] < cutoff:
             _, expired = self._recent.popitem(last=False)
             self._count -= len(expired)
-        if session["saw_syn"] or (previous and previous[0]["timestamp"] < cutoff):
+        if session["saw_syn"]:
             previous = []
+        else:
+            previous = [header for header in previous if header["timestamp"] >= cutoff]
         headers = previous + session["window_headers"]
         if len(headers) > self.MAX_PER_FLOW:
             return None

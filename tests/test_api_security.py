@@ -16,6 +16,7 @@ from app.models.audit import AuditLog
 from app.schema_upgrade import initialize_schema
 from app.services.alert_service import AlertService
 
+LOCAL_SOCKET = "ws://127.0.0.1:8006/api/ws/monitoring?mode=demo"
 ADMIN = {"X-API-Key": "fixture-admin"}
 ANALYST = {"X-API-Key": "fixture-analyst"}
 
@@ -67,7 +68,7 @@ def seed(db):
                                      "Web Attack", .91, 80, "High", source="live")
 
 
-def test_every_http_operation_requires_authentication(client):
+def test_remote_http_operations_require_authentication(client):
     api, _ = client
     assert api.get("/api/health").status_code == 200
     paths = api.get("/openapi.json").json()["paths"]
@@ -84,14 +85,54 @@ def test_every_http_operation_requires_authentication(client):
         assert api.get(url, headers=ANALYST).status_code == 200, url
 
 
-def test_websocket_requires_key(client, monkeypatch):
+@pytest.fixture
+def local_client(client, monkeypatch):
+    api, _ = client
+    monkeypatch.setattr(settings, "LOCAL_DASHBOARD", True)
+    with TestClient(api.app, base_url="http://127.0.0.1:8006", client=("127.0.0.1", 45000),
+                    headers={"Origin": "http://127.0.0.1:3000"}) as local:
+        yield local
+
+
+def test_dashboard_without_key(local_client, client, monkeypatch):
+    _, db = client
+    monkeypatch.setattr(settings, "API_KEYS", {})
+    assert local_client.get("/api/me").json() == {"name": "local-dashboard", "role": "analyst"}
+    for url in ("/api/dashboard", "/api/traffic", "/api/alerts", "/api/settings/alerts", "/api/models"):
+        assert local_client.get(url).status_code == 200, url
+    row = seed(db).to_dict()
+    url = f"/api/alerts/{row['id']}"
+    assert local_client.post(url + "/status", json={"status": "Investigating"}).status_code == 200
+    assert db.query(AuditLog).one().who == "local-dashboard"
+    assert local_client.delete(url, params={"timestamp": row["timestamp"]}).status_code == 403
+    with local_client.websocket_connect(LOCAL_SOCKET, subprotocols=["ids-ai"]) as ws:
+        assert ws.accepted_subprotocol == "ids-ai"
+        assert ws.receive_json()["data"]["state"] == "running"
+        ws.send_text("stop")
+
+
+def test_local_access_boundaries(client, local_client, monkeypatch):
+    api, _ = client
+    assert api.get("/api/me", headers={"Host": "localhost"}).status_code == 401
+    for headers in ({"Host": "untrusted.example"}, {"Origin": "https://untrusted.example"},
+                    {"Origin": "http://localhost:9999"}, {"Origin": "null"}, {"X-API-Key": "invalid"}):
+        assert local_client.get("/api/me", headers=headers).status_code == 401
+        with pytest.raises(WebSocketDisconnect):
+            with local_client.websocket_connect(LOCAL_SOCKET, headers=headers):
+                pytest.fail("Invalid local request accepted")
+    monkeypatch.setattr(settings, "LOCAL_DASHBOARD", False)
+    assert local_client.get("/api/me").status_code == 401
+    assert local_client.get("/api/me", headers=ADMIN).json()["role"] == "admin"
+
+
+def test_websocket_requires_key_outside_local_mode(client, local_client, monkeypatch):
     api, _ = client
     with pytest.raises(WebSocketDisconnect) as exc:
         with api.websocket_connect("/api/ws/monitoring?mode=demo"):
             pytest.fail("Unauthenticated monitor accepted")
     assert exc.value.code == 1008
-    monkeypatch.setattr("app.api.websocket._local_request", lambda connection: True)
-    with api.websocket_connect("/api/ws/monitoring?mode=demo", subprotocols=["ids-ai", "key.fixture-analyst"]) as ws:
+    monkeypatch.setattr(settings, "LOCAL_DASHBOARD", False)
+    with local_client.websocket_connect(LOCAL_SOCKET, subprotocols=["ids-ai", "key.fixture-analyst"]) as ws:
         assert ws.accepted_subprotocol == "ids-ai"
         assert ws.receive_json()["data"]["state"] == "running"
         ws.send_text("stop")
@@ -178,3 +219,76 @@ def test_alert_window_csv_and_changed_count(client, monkeypatch):
     assert rows[-1]["confidence"] == "" and rows[-1]["mitre_id"] == "T1498.001"
     monkeypatch.setattr(settings, "ALERT_GROUP_SECONDS", 0)
     assert record(22)
+
+
+def test_uploaded_capture_retains_explanation_and_grouping(local_client, tmp_path, monkeypatch):
+    from scapy.all import IP, TCP, UDP, Ether, wrpcap
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(settings, "ALERT_GROUP_SECONDS", 300)
+    ethernet = Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02")
+    ip = IP(src="192.0.2.10", dst="192.0.2.53")
+    # Entirely offline records. One measured flow, then two windows for one rule alert.
+    packets = [ethernet / ip / UDP(sport=50000, dport=53)]
+    packets[0].time = 1000
+    for port in (50100, 50101):
+        for i in range(25):
+            packet = ethernet / ip / TCP(sport=port, dport=443, flags="S")
+            packet.time = 1000 + port - 50100 + i * 0.001
+            packets.append(packet)
+    path = tmp_path / "fixture.pcap"
+    wrpcap(str(path), packets)
+    result = local_client.post("/api/analyze-pcap", files={"file": (path.name, path.read_bytes())})
+    assert result.status_code == 200
+    report = result.json()
+    measured, first, grouped = report["flows"]
+    assert len(measured["shap"]["contributions"]) == 18
+    assert first["mitre"]["id"] == "T1498.001"
+    assert first["alert_created"] and grouped["alert_generated"] and not grouped["alert_created"]
+    assert report["alerts_generated"] == sum(item["alert_created"] for item in report["flows"])
+    alerts = local_client.get("/api/alerts?source=pcap&attack_type=SYN%20burst").json()
+    assert alerts["total"] == 1 and alerts["items"][0]["count"] == 2
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_large_volume_does_not_break_dashboard(local_client):
+    for size in (2**62, 2**62 + 1):
+        data = dict(flow_duration=60, fwd_pkts_count=5, bwd_pkts_count=5, total_bytes=size)
+        assert local_client.post("/api/predict", json=data).status_code == 200
+    result = local_client.get("/api/dashboard?source=manual")
+    assert result.status_code == 200
+    assert result.json()["summary"]["total_traffic_bytes"] == 2**63 + 1
+
+
+def test_invalid_numeric_input_returns_validation_error(local_client):
+    response = local_client.post("/api/predict", headers={"Content-Type": "application/json"},
+                                 content='{"flow_duration":1e400,"fwd_pkts_count":1,"bwd_pkts_count":0,"total_bytes":1}')
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"][-1] == "flow_duration"
+    assert local_client.get("/api/traffic").json()["total"] == 0
+
+
+def test_oversized_page_returns_validation_error(local_client):
+    for route in ("alerts", "traffic"):
+        response = local_client.get(f"/api/{route}", params={"page": 2**63})
+        assert response.status_code == 422
+    assert local_client.get(f"/api/alerts/{2**63}").status_code == 422
+
+
+def test_filter_traffic_by_visible_rule_result(local_client, client):
+    from app.services.flow_service import FlowService
+
+    _, db = client
+    for method, degraded, prediction in [
+        ("model", False, "BENIGN"), ("heuristic", False, "BENIGN"),
+        (None, True, "BENIGN"), ("heuristic", True, "SYN burst"),
+    ]:
+        flow = FlowService.create_flow(db, "192.0.2.1", "192.0.2.2", "TCP", 51000, 443,
+                                       1, 5, 100, prediction, degraded=degraded, commit=False)
+        flow.detection_method = method
+    db.commit()
+    for params in ({"prediction": "No rule matched"}, {"search": "no rule"}):
+        response = local_client.get("/api/traffic", params=params).json()
+        assert response["total"] == 2
+        assert all(item["prediction"] == "BENIGN" and item["detection_method"] != "model"
+                   for item in response["items"])

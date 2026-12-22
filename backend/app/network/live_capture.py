@@ -39,6 +39,8 @@ class HeaderCapture:
         except (ValueError, TypeError, AttributeError, IndexError):
             return
         with self._lock:
+            if self._stop.is_set():
+                return
             if len(self._headers) < self.capacity:
                 self._headers.append(header)
             else:
@@ -67,6 +69,7 @@ class HeaderCapture:
             return headers, self.dropped
 
     def stop(self):
-        self._stop.set()
+        with self._lock:
+            self._stop.set()
         if self.thread.is_alive():
             self.thread.join(timeout=2)

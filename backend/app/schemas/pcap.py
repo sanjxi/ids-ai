@@ -22,6 +22,9 @@ class PcapFlowItem(BaseModel):
     detection_method: str
     model_used: str
     alert_generated: bool
+    alert_created: bool
+    shap: dict | None
+    mitre: dict | None
 
 
 class PcapAnalysisResponse(BaseModel):

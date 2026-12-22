@@ -2,7 +2,7 @@
 
 All paths below are relative to `/api`. Start with [local setup and roles](../README.md#authentication-and-audit). The running server exposes its complete request and response schemas at `/docs`.
 
-`GET /health` is public. All other HTTP routes require `X-API-Key`. Missing or invalid keys return 401. Insufficient privileges return 403. Use `GET /me` to check your name and role. When reporting a server error, include the `X-Request-ID` response header.
+`GET /health` is public. Local dashboard requests receive analyst access without a key when `LOCAL_DASHBOARD` is enabled (the default). Other clients must supply `X-API-Key`. A missing required key or an invalid key returns 401. Insufficient privileges return 403. Use `GET /me` to check your name and role. When reporting a server error, include the `X-Request-ID` response header.
 
 ## Investigation
 
@@ -27,4 +27,4 @@ Use `severity`, `status`, `attack_type`, `search`, `source` and `hours` to filte
 
 ## Local monitoring
 
-List adapters with `GET /monitoring/interfaces`. Connect to `/api/ws/monitoring?mode=demo` for simulated data or use `mode=live` and the URL-encoded `interface` identifier. These endpoints check loopback access and origin. Browser clients supply the two WebSocket subprotocols `ids-ai` and `key.<raw-url-safe-key>`. The server negotiates only `ids-ai`. Other clients may use the API key header. Keep those headers out of proxy logs. Close the socket to stop monitoring.
+List adapters with `GET /monitoring/interfaces`. Connect to `/api/ws/monitoring?mode=demo` for simulated data or use `mode=live` and the URL-encoded `interface` identifier. These endpoints check loopback access and origin. The local dashboard uses the `ids-ai` WebSocket subprotocol without a credential. If local access is disabled, local API clients must also send the API key header or a second subprotocol `key.<raw-url-safe-key>`. The server negotiates only `ids-ai`. Keep those headers out of proxy logs. Close the socket to stop monitoring.

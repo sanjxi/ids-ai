@@ -134,10 +134,11 @@ def test_live_activity_and_training_export(db):
     assert list(rows[0])[1:19] == settings.FEATURE_NAMES
     assert rows[0]["protocol"] == "17" and rows[0]["fwd_pkts_count"] == "1"
     old_row = db.query(TrafficFlow).filter_by(source="live").one()
-    old_row.capture_features = {"fwd_pkts_count": 3, "protocol": 17}
+    old_row.capture_features = {"fwd_pkts_count": 3, "protocol": 17, "obsolete_feature": 42}
     db.commit()
     legacy, = csv.DictReader(io.StringIO(live_training_export(db).body.decode()))
     assert legacy["client_payload_bytes"] == "" and legacy["fwd_pkts_count"] == "3"
+    assert "obsolete_feature" not in legacy
 
 
 def test_active_contract_matches_settings_and_rejects_reordered_artifact(monkeypatch):
@@ -483,3 +484,16 @@ def test_pcap_limit_preserves_existing_history(db, tmp_path, monkeypatch, limit)
     assert exc.value.status_code == 400 and "limit" in exc.value.detail
     assert db.query(TrafficFlow).one().id == existing
     assert db.query(Alert).count() == 0 and list(uploads.iterdir()) == []
+
+
+def test_live_flow_history_keeps_recent_packets_as_older_packets_expire():
+    from app.network.flow_extractor import LiveFlowHistory
+
+    history = LiveFlowHistory()
+    for timestamp in (100, 110, 116):
+        packet = IP(src="192.0.2.1", dst="192.0.2.2") / TCP(sport=50000, dport=443, flags="A")
+        packet.time = timestamp
+        flow, = FlowExtractor.extract_flows([PacketParser.parse_header(packet)], history=history)
+    assert flow["fwd_pkts_count"] == 1
+    assert flow["capture_context"]["fwd_pkts_count"] == 2
+    assert flow["capture_context"]["flow_duration"] == 6

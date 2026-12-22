@@ -3,7 +3,6 @@ import { Menu, Radio, RefreshCw, Search, Shield } from 'lucide-react';
 import MonitoringDialog from './MonitoringDialog';
 
 export default function Navbar({
-  user, logout,
   health, onRefresh, isMonitoring, monitoringMode, monitoringPending, monitoringStats,
   toggleMonitoring, search, setSearch, onOpenMenu,
 }) {
@@ -25,7 +24,6 @@ export default function Navbar({
           className="w-full rounded-lg border border-neutral-400 bg-white py-2 pl-9 pr-2 text-xs focus:border-black sm:text-sm" />
       </label>
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        <button type="button" className="text-xs underline" onClick={logout} title={user.name}>Sign out · {user.role}</button>
         {isMonitoring && monitoringStats && (
           <span className="hidden text-right text-xs lg:block">
             <span>{monitoringStats.flows || 0} session flows</span>

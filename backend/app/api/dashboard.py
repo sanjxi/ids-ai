@@ -4,6 +4,7 @@ from app.models.traffic_flow import TrafficFlow
 from app.services.observation import ObservationSource, scoped
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import case, func
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 router = APIRouter()
@@ -17,6 +18,24 @@ def distribution(query, column, limit=None):
     return [{"name": value, "count": n} for value, n in groups]
 
 
+def flow_totals(flows, is_normal):
+    normal_flag = case((is_normal, 1), else_=0)
+    try:
+        return flows.with_entities(
+            func.count(TrafficFlow.id), func.sum(TrafficFlow.byte_count), func.sum(normal_flag)
+        ).one()
+    except OperationalError as error:
+        if flows.session.get_bind().dialect.name != "sqlite" or "integer overflow" not in str(error.orig):
+            raise
+    # SQLite SUM is signed 64-bit. Stream only on overflow to keep exact integer totals.
+    total = byte_count = normal = 0
+    for size, good in flows.with_entities(TrafficFlow.byte_count, normal_flag).yield_per(1000):
+        total += 1
+        byte_count += size or 0
+        normal += good
+    return total, byte_count, normal
+
+
 @router.get("/dashboard")
 def get_dashboard_metrics(
     source: ObservationSource | None = None,
@@ -26,9 +45,7 @@ def get_dashboard_metrics(
     flows = scoped(db.query(TrafficFlow), TrafficFlow, source, hours)
     alerts = scoped(db.query(Alert), Alert, source, hours)
     is_normal = TrafficFlow.prediction.in_(["BENIGN", "Normal"])
-    total, byte_count, normal = flows.with_entities(
-        func.count(TrafficFlow.id), func.sum(TrafficFlow.byte_count), func.sum(case((is_normal, 1), else_=0))
-    ).one()
+    total, byte_count, normal = flow_totals(flows, is_normal)
     open_alerts = alerts.filter(Alert.status.in_(["New", "Investigating"]))
     severity = distribution(open_alerts, Alert.severity)
     priority = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1}

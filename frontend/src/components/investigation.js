@@ -44,6 +44,11 @@ export function endpoint(ip, port) {
   return ip.includes(':') ? `[${ip}]:${port}` : `${ip}:${port}`;
 }
 
+export function alertAction(flow) {
+  if (!flow.alert_generated) return 'None';
+  return flow.alert_created ? 'Created' : 'Grouped';
+}
+
 export function confidenceText(alert) {
   if (alert.detection_method === 'heuristic') return 'Not scored';
   if (alert.detection_method === 'demo' || alert.source === 'demo') return 'Simulated';

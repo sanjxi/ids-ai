@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classificationText, confidenceText, detectorName } from '../src/components/investigation.js';
+import { alertAction, classificationText, confidenceText, detectorName } from '../src/components/investigation.js';
+
+test('a grouped PCAP detection is distinct from a new alert', () => {
+  assert.equal(alertAction({ alert_generated: true, alert_created: true }), 'Created');
+  assert.equal(alertAction({ alert_generated: true, alert_created: false }), 'Grouped');
+  assert.equal(alertAction({ alert_generated: false, alert_created: false }), 'None');
+});
 
 test('distinguishes a benign model result from a rule check in live history', () => {
   assert.equal(classificationText({ prediction: 'BENIGN', degraded: true }), 'No rule matched');

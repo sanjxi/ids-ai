@@ -1,7 +1,7 @@
 import csv
 import io
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Annotated, Optional
 
 from app.config import settings
 from app.database import get_db
@@ -10,7 +10,7 @@ from app.models.traffic_flow import TrafficFlow
 from app.security import audited_db
 from app.services.flow_service import FlowService
 from app.services.observation import ObservationSource
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -27,7 +27,7 @@ def delete_traffic_history(db: Session = Depends(audited_db)):
 
 
 @router.delete("/traffic/{flow_id}", status_code=204)
-def delete_traffic_flow(flow_id: int, timestamp: datetime, db: Session = Depends(audited_db)):
+def delete_traffic_flow(flow_id: Annotated[int, Path(ge=1, le=2**63 - 1)], timestamp: datetime, db: Session = Depends(audited_db)):
     if timestamp.tzinfo is None:
         raise HTTPException(422, "Include the flow timestamp with its timezone.")
     observed = timestamp.astimezone(timezone.utc).replace(tzinfo=None)
@@ -70,7 +70,8 @@ def live_training_export(db: Session = Depends(get_db)):
     writer = csv.DictWriter(output, fieldnames=["flow_id", *columns, "label"])
     writer.writeheader()
     for identifier, features in rows:
-        writer.writerow({"flow_id": identifier, **features, "label": ""})
+        # Older captures can include features outside the current training schema.
+        writer.writerow({"flow_id": identifier, **{name: features.get(name) for name in columns}, "label": ""})
     return Response(output.getvalue(), media_type="text/csv", headers={
         "Content-Disposition": 'attachment; filename="live-flows.csv"'})
 
@@ -81,7 +82,7 @@ def list_traffic_flows(
     search: Optional[str] = None,
     source: Optional[ObservationSource] = None,
     hours: Optional[int] = Query(None, ge=1, le=8760),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=2**31 - 1),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db)
 ):

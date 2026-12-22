@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import FlowEvidence from '../components/FlowEvidence';
 import { analyzePcapFile } from '../services/api';
 import SeverityBadge from '../components/SeverityBadge';
-import { classificationText, confidenceText, detectorName, endpoint, errorMessage, formatTime } from '../components/investigation';
+import { alertAction, classificationText, confidenceText, detectorName, endpoint, errorMessage, formatTime } from '../components/investigation';
 
 const pageSize = 25;
 
@@ -27,7 +27,7 @@ function CaptureReport({ report }) {
   const stats = [
     ['Packet records', report.total_packets], ['Analyzed packets', report.analyzed_packets],
     ['Skipped records', report.skipped_packets], ['Network flows', report.total_flows],
-    ['Flagged flows', report.suspicious_flows], ['Alerts generated', report.alerts_generated],
+    ['Flagged flows', report.suspicious_flows], ['New alerts', report.alerts_generated],
   ];
   const classes = [['Unflagged', report.normal_flows], ...Object.entries(report.attack_categories).sort((a, b) => b[1] - a[1])];
   return <section className="space-y-4" aria-label="Capture report">
@@ -57,7 +57,7 @@ function CaptureReport({ report }) {
       </div>
       {flows.length === 0 ? <p className="px-4 pb-4 text-sm">No flows match this view.</p> :
         <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs">
-          <thead className="border-y border-neutral-200"><tr>{['Classification', 'Capture time', 'Source → destination', 'Severity', 'Alert created'].map(label =>
+          <thead className="border-y border-neutral-200"><tr>{['Classification', 'Capture time', 'Source → destination', 'Severity', 'Alert action'].map(label =>
             <th key={label} className="p-3" scope="col">{label}</th>)}</tr></thead>
           <tbody>{flows.slice(start, start + pageSize).map((flow, i) => {
             const index = start + i;
@@ -67,7 +67,7 @@ function CaptureReport({ report }) {
               <td className="p-3">{formatTime(flow.timestamp)}</td>
               <td className="p-3 font-mono">{endpoint(flow.source_ip, flow.source_port)}<br />→ {endpoint(flow.destination_ip, flow.destination_port)} {flow.protocol}</td>
               <td className="p-3"><SeverityBadge severity={flow.severity} /></td>
-              <td className="p-3">{flow.alert_generated ? 'Yes' : 'No'}</td>
+              <td className="p-3">{alertAction(flow)}</td>
             </tr>{selected === index && <tr><td colSpan={5} className="space-y-2 border-b border-neutral-400 bg-white p-4 text-sm">
               <FlowEvidence item={flow} />
               <h4 className="font-semibold">Recorded evidence</h4>

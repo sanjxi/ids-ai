@@ -1,11 +1,13 @@
-"""API key authentication. Configuration contains digests only."""
+"""Local dashboard access and optional API keys for other clients."""
 from dataclasses import dataclass
 from hashlib import sha256
+from ipaddress import ip_address
 from secrets import compare_digest
+from urllib.parse import urlsplit
 
 from app.config import settings
 from app.database import get_db
-from fastapi import Depends, HTTPException, WebSocket, WebSocketException
+from fastapi import Depends, HTTPException, Request, WebSocket, WebSocketException
 from fastapi.security import APIKeyHeader
 from sqlalchemy.orm import Session
 
@@ -18,6 +20,36 @@ class Principal:
     role: str
 
 
+def _loopback(hostname):
+    if hostname == "localhost":
+        return True
+    try:
+        return ip_address(hostname).is_loopback
+    except (ValueError, TypeError):
+        return False
+
+
+def local_request(connection):
+    # Validate both the peer and Host to reject remote clients and DNS rebinding.
+    if not connection.client or not _loopback(connection.client.host):
+        return False
+    try:
+        if not _loopback(connection.url.hostname):
+            return False
+    except ValueError:
+        return False
+    origin = connection.headers.get("origin")
+    if origin is None:
+        return True
+    try:
+        parsed = urlsplit(origin)
+        if parsed.scheme not in {"http", "https"} or not _loopback(parsed.hostname):
+            return False
+        return origin in settings.CORS_ORIGINS or parsed.netloc == connection.url.netloc
+    except ValueError:
+        return False
+
+
 def identify(token):
     if token:
         digest = sha256(token.encode()).hexdigest()
@@ -27,7 +59,9 @@ def identify(token):
     return None
 
 
-def authenticate(token: str | None = Depends(key_header)) -> Principal:
+def authenticate(request: Request, token: str | None = Depends(key_header)) -> Principal:
+    if token is None and settings.LOCAL_DASHBOARD and local_request(request):
+        return Principal("local-dashboard", "analyst")
     user = identify(token)
     if user is None:
         raise HTTPException(401, "A valid API key is required.", headers={"WWW-Authenticate": "APIKey"})
@@ -40,6 +74,8 @@ def authenticate_socket(websocket: WebSocket):
     token = websocket.headers.get("x-api-key")
     if not token and "ids-ai" in protocols:
         token = next((p[4:] for p in protocols if p.startswith("key.")), None)
+    if token is None and settings.LOCAL_DASHBOARD and local_request(websocket):
+        return
     if not identify(token):
         raise WebSocketException(code=1008)
 

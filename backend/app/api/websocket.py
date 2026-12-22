@@ -2,14 +2,13 @@ import asyncio
 import logging
 import random
 import time
-from ipaddress import ip_address
 from urllib.parse import urlsplit
 
-from app.config import settings
 from app.database import SessionLocal
 from app.network.flow_extractor import FlowExtractor, LiveFlowHistory
 from app.network.live_capture import HeaderCapture, capture_interfaces
 from app.network.pcap_analyzer import PCAPAnalyzer
+from app.security import local_request
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
@@ -21,33 +20,9 @@ SESSION_SECONDS = 15 * 60
 _active_interfaces = set()
 
 
-def _loopback(hostname):
-    if hostname == "localhost":
-        return True
-    try:
-        return ip_address(hostname).is_loopback
-    except (ValueError, TypeError):
-        return False
-
-
-def _local_request(connection):
-    if not connection.client or not _loopback(connection.client.host) or not _loopback(connection.url.hostname):
-        return False
-    origin = connection.headers.get("origin")
-    if origin is None:
-        return True
-    try:
-        parsed = urlsplit(origin)
-        if parsed.scheme not in {"http", "https"} or not _loopback(parsed.hostname):
-            return False
-        return origin in settings.CORS_ORIGINS or parsed.netloc == connection.url.netloc
-    except ValueError:
-        return False
-
-
 @router.get("/monitoring/interfaces")
 def list_interfaces(request: Request):
-    if not _local_request(request):
+    if not local_request(request):
         raise HTTPException(403, "Open the dashboard on this computer to select a capture interface.")
     adapters = capture_interfaces()
     return {"interfaces": sorted(
@@ -132,7 +107,7 @@ async def _run_stream(websocket, mode, capture, history):
 
 @stream_router.websocket("/ws/monitoring")
 async def websocket_monitoring_endpoint(websocket: WebSocket):
-    if not _local_request(websocket):
+    if not local_request(websocket):
         await websocket.close(code=1008)
         return
     await websocket.accept(subprotocol="ids-ai" if "ids-ai" in websocket.scope.get("subprotocols", []) else None)

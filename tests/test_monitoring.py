@@ -158,3 +158,13 @@ def test_reader_uses_passive_socket_and_closes_on_stop(monkeypatch):
         capture.stop()
     assert sock.closed and not capture.thread.is_alive() and not capture.failed.is_set()
     assert capture.drain()[0][0]["src_ip"] == "192.0.2.2"
+
+
+def test_capture_keeps_buffered_headers_but_ignores_callbacks_after_stop():
+    capture = live_capture.HeaderCapture(None, set())
+    packet = IP(src="192.0.2.10", dst="192.0.2.53") / UDP(sport=50100, dport=53)
+    capture._on_packet(packet)
+    capture.stop()
+    capture._on_packet(packet)
+    headers, dropped = capture.drain()
+    assert len(headers) == 1 and dropped == 0

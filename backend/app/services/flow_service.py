@@ -57,15 +57,21 @@ class FlowService:
 
         if protocol:
             query = query.filter(TrafficFlow.protocol == protocol)
+        # The UI distinguishes a rule miss from a measured BENIGN prediction.
+        rule_label = "No rule matched"
+        rule_miss = (TrafficFlow.prediction == "BENIGN") & or_(
+            TrafficFlow.detection_method == "heuristic", TrafficFlow.degraded.is_(True)
+        )
         if prediction:
-            query = query.filter(TrafficFlow.prediction == prediction)
+            query = query.filter(rule_miss if prediction == rule_label else TrafficFlow.prediction == prediction)
         if search:
             query = query.filter(
                 or_(
                     TrafficFlow.source_ip.contains(search, autoescape=True),
                     TrafficFlow.destination_ip.contains(search, autoescape=True),
                     TrafficFlow.prediction.contains(search, autoescape=True),
-                    TrafficFlow.protocol.contains(search, autoescape=True)
+                    TrafficFlow.protocol.contains(search, autoescape=True),
+                    rule_miss if search.casefold() in rule_label.casefold() else False,
                 )
             )
 

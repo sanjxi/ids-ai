@@ -2,7 +2,7 @@ import csv
 import io
 from datetime import datetime
 from hashlib import sha256
-from typing import Optional
+from typing import Annotated, Optional
 
 from app.database import get_db
 from app.models.alert import Alert
@@ -12,7 +12,7 @@ from app.security import admin_db, audited_db
 from app.services.alert_service import AlertService
 from app.services.attack_reference import attack_reference
 from app.services.observation import ObservationSource, utc_string
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
@@ -34,7 +34,7 @@ def alert_filters(
 
 @router.get("/alerts")
 def list_alerts(
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=2**31 - 1),
     limit: int = Query(50, ge=1, le=200),
     filters: dict = Depends(alert_filters),
     db: Session = Depends(get_db),
@@ -96,9 +96,9 @@ def preview_alert_deletion(filters: dict = Depends(alert_filters), db: Session =
 
 @router.delete("/alerts")
 def delete_matching_alerts(
-    through_id: int = Query(..., ge=1),
+    through_id: int = Query(..., ge=1, le=2**63 - 1),
     selection: str = Query(..., pattern=r"^[0-9a-f]{64}$"),
-    selected_id: int | None = Query(None, ge=1),
+    selected_id: int | None = Query(None, ge=1, le=2**63 - 1),
     filters: dict = Depends(alert_filters),
     db: Session = Depends(admin_db),
 ):
@@ -117,7 +117,7 @@ def delete_matching_alerts(
 
 
 @router.delete("/alerts/{alert_id}")
-def delete_alert(alert_id: int, timestamp: datetime, db: Session = Depends(admin_db)):
+def delete_alert(alert_id: Annotated[int, Path(ge=1, le=2**63 - 1)], timestamp: datetime, db: Session = Depends(admin_db)):
     if timestamp.tzinfo is None:
         raise HTTPException(422, "Include the alert timestamp with its timezone.")
     statement = delete(Alert).where(Alert.id == alert_id).returning(Alert.timestamp)
@@ -131,14 +131,14 @@ def delete_alert(alert_id: int, timestamp: datetime, db: Session = Depends(admin
 
 
 @router.get("/alerts/{alert_id}")
-def get_alert_detail(alert_id: int, db: Session = Depends(get_db)):
+def get_alert_detail(alert_id: Annotated[int, Path(ge=1, le=2**63 - 1)], db: Session = Depends(get_db)):
     alert = AlertService.get_alert_by_id(db, alert_id)
     if not alert:
         raise HTTPException(status_code=404, detail=f"Alert with ID {alert_id} not found.")
     return alert.to_dict()
 
 @router.post("/alerts/{alert_id}/status")
-def update_alert_status(alert_id: int, body: AlertUpdateStatus, db: Session = Depends(audited_db)):
+def update_alert_status(alert_id: Annotated[int, Path(ge=1, le=2**63 - 1)], body: AlertUpdateStatus, db: Session = Depends(audited_db)):
     valid_statuses = ["New", "Investigating", "Resolved", "False Positive"]
     if body.status not in valid_statuses:
         raise HTTPException(

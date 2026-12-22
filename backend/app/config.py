@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
     SEED_DEMO_DATA: bool = False
+    LOCAL_DASHBOARD: bool = True
     API_KEYS: dict[str, APIKeyRecord] = {}
     ALERT_GROUP_SECONDS: int = Field(300, ge=0, le=86400)
 

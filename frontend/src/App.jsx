@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar';
 import Navbar from './components/Navbar';
-import { fetchHealth, fetchDashboard, signIn, signOut } from './services/api';
+import { fetchHealth, fetchDashboard } from './services/api';
 import { openMonitor } from './services/websocket';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
@@ -14,45 +14,6 @@ const PcapAnalysisPage = lazy(() => import('./pages/PcapAnalysisPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 
 export default function App() {
-  const [user, setUser] = useState(null);
-  const [message, setMessage] = useState('');
-  const [waiting, setWaiting] = useState(false);
-  const logout = useCallback(() => {
-    signOut();
-    setUser(null);
-  }, []);
-  useEffect(() => {
-    window.addEventListener('ids-session-expired', logout);
-    return () => window.removeEventListener('ids-session-expired', logout);
-  }, [logout]);
-  async function login(event) {
-    event.preventDefault();
-    setWaiting(true);
-    setMessage('');
-    try {
-      setUser(await signIn(event.currentTarget.elements.apiKey.value.trim()));
-    } catch (error) {
-      setMessage(error.response?.status === 401 ? 'Invalid key. Check your API key and try again.' : 'Could not reach the API.');
-    } finally {
-      setWaiting(false);
-    }
-  }
-  if (user) return <Workspace user={user} logout={logout} />;
-  return <main className="grid min-h-screen place-items-center p-6">
-    <form onSubmit={login} className="panel w-full max-w-md space-y-5 rounded-xl p-6">
-      <h1 className="text-xl font-bold">AI-NIDS · Sign in</h1>
-      <label className="block text-sm">API key
-        <input name="apiKey" type="password" autoComplete="off" pattern="[A-Za-z0-9_\-]+" required
-          className="mt-2 block w-full rounded border border-neutral-400 p-2" />
-      </label>
-      <p className="text-xs">Use the key issued by your administrator. Refreshing the page signs you out.</p>
-      {message && <p role="alert">{message}</p>}
-      <button className="primary-action w-full rounded p-2" disabled={waiting}>{waiting ? 'Signing in…' : 'Sign in'}</button>
-    </form>
-  </main>;
-}
-
-function Workspace({ user, logout }) {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [menu, setMenu] = useState(false);
   const [health, setHealth] = useState(null);
@@ -175,7 +136,7 @@ function Workspace({ user, logout }) {
       <Sidebar activeTab={activeTab} setActiveTab={navigate} isMonitoring={Boolean(session && !session.pending)} monitoringMode={session?.mode} />
     </div>
     <div className="flex min-w-0 flex-1 flex-col">
-      <Navbar user={user} logout={logout} health={health} onRefresh={refresh} onOpenMenu={() => setMenu(value => !value)}
+      <Navbar health={health} onRefresh={refresh} onOpenMenu={() => setMenu(value => !value)}
         isMonitoring={Boolean(session && !session.pending)} monitoringPending={Boolean(session?.pending)}
         monitoringMode={session?.mode} monitoringStats={session} toggleMonitoring={toggleMonitoring}
         search={search} setSearch={value => { if (activeTab !== 'traffic' && activeTab !== 'alerts') navigate('alerts'); setSearch(value); }} />
@@ -185,7 +146,7 @@ function Workspace({ user, logout }) {
         <Suspense fallback={<p role="status">Loading page…</p>}>
         {activeTab === 'dashboard' && <DashboardPage data={visibleData} source={source} onSourceChange={setSource} hours={hours} onHoursChange={setHours}
           onSelectAlert={alert => viewAlerts('', alert)} setActiveTab={navigate} onViewAlerts={viewAlerts} />}
-        {activeTab === 'alerts' && <AlertsPage canDelete={user.role === 'admin'} search={search} {...alertFilters} selectedAlert={selectedAlert} onSelectAlert={setSelectedAlert}
+        {activeTab === 'alerts' && <AlertsPage canDelete={false} search={search} {...alertFilters} selectedAlert={selectedAlert} onSelectAlert={setSelectedAlert}
           attackTypes={dashboard?.data.known_attack_types || []} refreshKey={revision}
           sessionAlerts={session?.alerts ?? 0} onChanged={refresh} />}
         {activeTab === 'traffic' && <TrafficPage search={search} refreshKey={revision}

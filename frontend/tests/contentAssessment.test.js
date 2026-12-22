@@ -18,3 +18,16 @@ test('screen checks require readable text and linked warning indicators', () => 
   assert.equal(assessScreen('Your files are encrypted. Pay with bitcoin.', 95).classification, 'Possible ransom demand');
   assert.equal(assessScreen('Welcome to the video library', 94).classification, 'No matching screen indicator');
 });
+
+test('invalid hosts are never reported as recognized links', () => {
+  for (const value of ['https://.', 'https://.youtube.com', 'https://www..youtube.com', 'https://youtube.com..']) {
+    assert.throws(() => assessUrl(value));
+  }
+  assert.equal(assessUrl('https://youtube.com./').detail, 'YouTube link');
+  assert.equal(assessUrl('http://[::1]:3000/').source, '[::1]');
+});
+
+test('words containing lock or pay alone do not signal an account warning or payment demand', () => {
+  assert.equal(assessScreen('Your account is unlocked. Your password was updated.', 90).classification, 'No matching screen indicator');
+  assert.equal(assessScreen('Your files are encrypted. Your plan is set to prepay.', 90).classification, 'No matching screen indicator');
+});

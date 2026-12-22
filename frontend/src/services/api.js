@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8006/api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -8,26 +8,6 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-});
-
-// Retain the credential only for this page lifetime.
-let credential = '';
-export const monitorProtocols = () => ['ids-ai', 'key.' + credential];
-export const signOut = () => { credential = ''; };
-export async function signIn(key) {
-  const {data} = await api.get('/me', {headers: {'X-API-Key': key}});
-  credential = key;
-  return data;
-}
-api.interceptors.request.use(config => {
-  if (credential && config.url !== '/health') config.headers.set('X-API-Key', credential);
-  return config;
-});
-api.interceptors.response.use(response => response, error => {
-  if (error.response?.status === 401 && credential === error.config?.headers?.get('X-API-Key')) {
-    window.dispatchEvent(new Event('ids-session-expired'));
-  }
-  return Promise.reject(error);
 });
 
 export async function downloadCsv(path, filename, params) {
