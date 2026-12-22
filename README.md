@@ -1,16 +1,157 @@
 # AI-NIDS · AI-Powered Network Intrusion Detection System
 
-[How it works](#how-it-works) · [Classroom demo](#classroom-demo) · [Results](#results) · [Viva questions](#viva-questions) · [Run locally](#run-locally)
+[Windows CMD setup](#windows-cmd-setup) · [Start and stop](#start-and-stop) · [Update](#update-from-github) · [Troubleshooting](#troubleshooting) · [Tests](#tests-and-layout)
 
-**How can we distinguish a routine DNS lookup from a possible flood when both use UDP port 53?** AI-NIDS looks at how many packets travel in each direction, how quickly they arrive and how much data they carry. It combines machine learning with traffic rules to flag suspicious activity and show the evidence behind each decision.
+AI-NIDS groups network packets into flows, flags suspicious activity and shows the evidence behind each alert. Use the React dashboard to analyze a saved capture, enter flow measurements or monitor an authorized network adapter.
 
-The goal is to help an analyst decide **which network conversations deserve a closer look**. AI-NIDS records the endpoints, time, classification and risk score so a person can review the evidence before responding.
+The repository includes **XGBoost** for eligible captured flows and a **Random Forest** estimate for manual inputs. You can run the dashboard without downloading a dataset, retraining a model or installing Docker. Only live Windows capture needs [Npcap](https://npcap.com/#download).
 
-![AI-NIDS showing the manual UDP example, its recorded evidence, a Critical risk score of 85 and a separate Random Forest estimate](docs/images/udp-flow.png)
+[How it works](#how-it-works) · [Classroom demo](#classroom-demo) · [Results](#results) · [Viva questions](#viva-questions) · [Monitoring](#monitoring-and-exports) · [Docker](#docker-compose)
 
-*The classroom example above uses typed measurements. No traffic was sent to the example addresses.*
+## Run locally
+
+Use **Command Prompt (CMD)** on Windows 10 or 11. Run the commands in order, one line at a time. If a command fails, check [Troubleshooting](#troubleshooting) before continuing.
+
+### Windows CMD setup
+
+**1. Install the required tools.** Skip tools you already have. With Windows Package Manager, run these commands.
+
+```bat
+winget install -e --id Python.Python.3.12
+winget install -e --id Git.Git
+winget install -e --id OpenJS.NodeJS.24
+```
+
+If WinGet is unavailable, use the installers for [Python 3.12](https://www.python.org/downloads/release/python-31210/), [Git for Windows](https://git-scm.com/downloads/win) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/). For a typical 64-bit Intel or AMD laptop, choose the Node.js `-x64.msi` installer. Enable the Python launcher and **Add Python to PATH** during Python setup.
+
+**2. Close CMD and open a new window.** Check that Python reports `3.12.x`, Node reports `v24.x`, and npm and Git each print a version.
+
+```bat
+py -3.12 --version
+node --version
+npm --version
+git --version
+```
+
+**3. Download the project once.** This creates `%USERPROFILE%\ids-ai`. If you already have the project, open CMD in its root folder and skip this block. Replace `%USERPROFILE%\ids-ai` in later commands with your own folder path.
+
+```bat
+cd /d "%USERPROFILE%"
+git clone https://github.com/sanjxi/ids-ai.git
+cd ids-ai
+```
+
+**4. Install the backend and frontend.** Run these commands in the folder containing `Start-AI-NIDS.cmd`. The Python environment stays inside the project. The copy command preserves existing settings.
+
+```bat
+py -3.12 -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install --upgrade pip
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+if not exist backend\.env copy backend\.env.example backend\.env
+npm --prefix frontend ci
+```
+
+**5. Start AI-NIDS.** Run the launcher from the project folder.
+
+```bat
+Start-AI-NIDS.cmd
+```
+
+Keep the window open. The launcher waits for FastAPI to start before opening the dashboard. With the default settings, the first run creates a local SQLite database at `backend\nids.db`. A fresh clone starts with its own history. Local dashboard access is enabled by default and requires no API key.
+
+| Open on this computer | What to check |
+| --- | --- |
+| [Dashboard](http://127.0.0.1:3000/) | The status shows **Online** and the overview loads. |
+| [API health](http://127.0.0.1:8006/api/health) | Look for `"status":"online"`, `"database":"healthy"`, `"model_loaded":true` and `"degraded":false`. |
+| [Interactive API docs](http://127.0.0.1:8006/docs) | Browse the FastAPI routes and their input fields. |
+
+To check the API or reopen the dashboard from a **second CMD window**, run these commands.
+
+```bat
+curl.exe http://127.0.0.1:8006/api/health
+start "" "http://127.0.0.1:3000/"
+```
+
+**Try it without capturing traffic.** Choose **Start monitoring → Simulated traffic → Start demo**. Open **Network Traffic** to see the sample records, then click **Stop demo**. This saves simulated records to your local history. For a repeatable manual example, see the [classroom demo](#classroom-demo).
+
+### Start and stop
+
+On later runs, double-click `Start-AI-NIDS.cmd` inside the project or run these two lines in CMD.
+
+```bat
+cd /d "%USERPROFILE%\ids-ai"
+Start-AI-NIDS.cmd
+```
+
+To stop both services, press **Ctrl+C** in the launcher's CMD window. If Windows asks whether to terminate the batch job, enter `Y`.
+
+### Update from GitHub
+
+Stop the project and back up `backend\nids.db` if you want to keep your history. Check `git status` and save any local edits before pulling. If Git reports a conflict or diverging branches, resolve that before continuing.
+
+```bat
+cd /d "%USERPROFILE%\ids-ai"
+git status --short
+git pull --ff-only origin main
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+npm --prefix frontend ci
+Start-AI-NIDS.cmd
+```
+
+<details>
+<summary>Optional · Run the backend and frontend in separate CMD windows</summary>
+
+Use this method when you want to read the two server logs separately. Stop the launcher first.
+
+**Window 1 · FastAPI**
+
+```bat
+cd /d "%USERPROFILE%\ids-ai\backend"
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8006
+```
+
+**Window 2 · React and Vite**
+
+```bat
+cd /d "%USERPROFILE%\ids-ai"
+set "VITE_API_BASE_URL=http://127.0.0.1:8006/api"
+npm --prefix frontend run dev -- --host 127.0.0.1 --port 3000 --strictPort
+```
+
+Open the [dashboard](http://127.0.0.1:3000/). Press **Ctrl+C** in each window to stop its server.
+
+</details>
+
+<details>
+<summary>Optional · Install and open VS Code</summary>
+
+```bat
+winget install -e --id Microsoft.VisualStudioCode
+```
+
+Open a new CMD window after installation.
+
+```bat
+cd /d "%USERPROFILE%\ids-ai"
+code .
+```
+
+</details>
+
+### Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| CMD cannot find `py` | Run `python --version`. If it shows 3.12, use `python -m venv backend\.venv` in step 4. Otherwise install Python 3.12 with its launcher and reopen CMD. |
+| The launcher asks you to install dependencies | Check that `dir Start-AI-NIDS.cmd` finds the file in your current folder. Repeat step 4 there. |
+| Port 3000 or 8006 is busy | Check the dashboard and API health links above. If AI-NIDS is already running, use that instance or stop it in its original terminal before restarting. |
+| The dashboard shows **Offline** | Check the API health URL and read the first error in the backend window. For a manual start, verify the API port and `VITE_API_BASE_URL` match. |
+| `model_loaded` is false or `degraded` is true | Check the backend log and the [bundled models](backend/models). Restore the models, metrics and [verification file](backend/model_metrics.sha256) from the same trusted revision. Header rules can still run when the model is unavailable. |
+| No Wi-Fi adapter appears | Install [Npcap](https://npcap.com/#download), check capture permissions, then restart the native Windows backend. Use an adapter you are authorized to monitor. |
 
 ## How it works
+
+How can we distinguish a routine DNS lookup from a possible flood when both use UDP port 53? AI-NIDS looks at how many packets travel in each direction, how quickly they arrive and how much data they carry.
 
 A **packet** is one unit of network traffic. A **flow** groups related packets travelling between two endpoints. For example, a computer asking for a website's IP address and the DNS server replying can form one flow. Looking at both directions lets the system distinguish an exchange from a stream of unanswered requests.
 
@@ -57,6 +198,10 @@ Training and inference use the [same feature definitions](backend/app/cic_featur
 
 ## Classroom demo
 
+![AI-NIDS showing the manual UDP example, its recorded evidence, a Critical risk score of 85 and a separate Random Forest estimate](docs/images/udp-flow.png)
+
+*The classroom example above uses typed measurements. No traffic was sent to the example addresses.*
+
 **A 30-second introduction**
 
 > AI-NIDS helps an analyst spot suspicious activity in network traffic. It groups individual packets into conversations called flows. I’ll show two examples on the same port. In the first, a DNS server replies to a request. In the second, thousands of packets arrive with no replies. We’ll see what the model predicts, which rule triggers an alert and how an analyst can check the evidence.
@@ -68,7 +213,7 @@ Training and inference use the [same feature definitions](backend/app/cic_featur
 <details>
 <summary>Generate a two-packet example on your computer</summary>
 
-Run this PowerShell block from the repository root after installing the backend dependencies. It writes a synthetic DNS question and answer to `classroom-dns.pcap` using example addresses. If the file already exists, reuse it.
+For this optional example, open **PowerShell** in the project root after installing the backend dependencies. The block writes a synthetic DNS question and answer to `classroom-dns.pcap` using example addresses. If the file already exists, reuse it.
 
 ```powershell
 @'
@@ -194,45 +339,7 @@ See the [reproduction commands](docs/ml-pipeline.md), [model metrics and precisi
 
 **Will the same scores hold on campus Wi-Fi?** That remains untested. A local adapter sees only part of the network, encrypted traffic limits what can be inferred, and hosts or campaigns can recur across dataset partitions. A useful next experiment is to collect authorized, independently labeled campus flows and measure missed attacks and false alarms per hour. The app never automatically retrains on its own predictions.
 
-## Run locally
-
-Use Python 3.12, Node.js 24 and PowerShell. For a new checkout, start with the following commands. If you already have the project, start in its root folder.
-
-```powershell
-git clone https://github.com/sanjxi/ids-ai.git
-Set-Location ids-ai
-```
-
-**Install the backend**
-
-```powershell
-py -3.12 -m venv backend\.venv
-.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
-if (!(Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
-```
-
-After installing the frontend dependencies with `npm --prefix frontend ci`, run `Start-AI-NIDS.cmd` from the project folder on Windows. It waits for the API to start before opening the dashboard with local analyst access. Keep the window open while you use the app. To start the services separately, follow the two terminal commands below.
-
-**Terminal 1 · FastAPI**
-
-```powershell
-Set-Location backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8006
-```
-
-**Terminal 2 · React** (start at the repository root)
-
-```powershell
-npm --prefix frontend ci
-$env:VITE_API_BASE_URL = 'http://127.0.0.1:8006/api'
-npm --prefix frontend run dev -- --host 127.0.0.1
-```
-
-Open [the dashboard](http://127.0.0.1:3000) on the same computer. The dashboard and [interactive API docs](http://127.0.0.1:8006/docs) work without a key.
-
-For the capture demo, check [API health](http://127.0.0.1:8006/api/health) and verify that `model_loaded` is true and `degraded` is false. The loader checks the manifest against the [external digest](backend/model_metrics.sha256), then verifies the model bytes before deserialization. A missing or rejected model leaves header rules available. Install only trusted artifacts.
-
-### Monitoring and exports
+## Monitoring and exports
 
 - **Local Wi-Fi** · On Windows, install Npcap and grant capture permission for an authorized adapter. Choose **Start monitoring → Local interface**, select the adapter and click **Start capture**. Monitoring uses three-second intervals for up to 15 minutes. TCP predictions can use earlier intervals without counting packets twice in the graph.
 - **Saved captures** · Upload `.pcap` or `.pcapng` files up to 50 MiB in **PCAP Analysis**. Use **Download JSON report** to save the results.
@@ -254,30 +361,32 @@ Remote API clients and admin operations still need a key. To set up optional key
 
 Each successful deletion or alert status update writes the operator, action, filters, affected row count and time to `audit_log` in the same database transaction. Back up the SQLite database before upgrading. Startup applies additive schema changes. `DEBUG` and demo seeding default to false.
 
-### Docker Compose
+## Docker Compose
 
-Run these commands from the project root after creating `backend/.env`.
+With Docker Desktop running, stop the native launcher and open CMD in the project root. The Compose stack uses its own database.
 
-```powershell
+```bat
+if not exist backend\.env copy backend\.env.example backend\.env
 docker compose --env-file backend/.env up --build -d --wait
 docker compose ps
 ```
 
-Compose binds the dashboard to `127.0.0.1:3000` and the API to `127.0.0.1:8000`. Stop the native dashboard first. The backend runs as UID 10001 with SQLite on a named volume and models mounted read-only. Use the native backend for host Wi-Fi capture. The frontend proxies `/api` over the containers' shared loopback interface. Capture inside Docker sees container interfaces only. Stop with `docker compose --env-file backend/.env down`.
+Compose binds the dashboard to `127.0.0.1:3000` and the API to `127.0.0.1:8000`. The backend runs as UID 10001 with SQLite on a named volume and models mounted read-only. Use the native backend for host Wi-Fi capture. The frontend proxies `/api` over the containers' shared loopback interface. Capture inside Docker sees container interfaces only. Stop with `docker compose --env-file backend/.env down`.
 
 ## Tests and layout
 
-Run these checks from the project root.
+After setup, open CMD and run the Python tests, lint checks and frontend production build.
 
-```powershell
-.\backend\.venv\Scripts\python.exe -m pytest -q tests --cov=backend/app --cov-fail-under=80
-.\backend\.venv\Scripts\ruff.exe check backend/app ml/training tests
+```bat
+cd /d "%USERPROFILE%\ids-ai"
+backend\.venv\Scripts\python.exe -m pytest -q tests --cov=backend/app --cov-fail-under=80
+backend\.venv\Scripts\ruff.exe check backend/app backend/run_local.py ml/training tests
 npm --prefix frontend test
 npm --prefix frontend run lint
 npm --prefix frontend run build
 ```
 
-Set `CICIDS_EVALUATION_CSV` to the prepared 2017 file to rerun the optional held-out evaluation. CI checks both images with Trivy, reports every high or critical finding and blocks findings with available fixes. It also runs dependency audits and CodeQL.
+The optional held-out evaluation is skipped unless `CICIDS_EVALUATION_CSV` points to the [prepared 2017 data](docs/ml-pipeline.md). CI checks both images with Trivy, reports every high or critical finding and blocks findings with available fixes. It also runs dependency audits and CodeQL.
 
 | Path | Purpose |
 | --- | --- |
